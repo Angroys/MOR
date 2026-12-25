@@ -1,14 +1,45 @@
 # Python libraries in Blood
 
-Can a Python library get faster when its slow part is written in [Blood](https://github.com/anomalyco/blood)? We tested 25
-popular libraries. In 24 the Blood version was faster than the original, and in 1 it was slower.
+Popular Python libraries, rebuilt in [Blood](https://github.com/anomalyco/blood) so that they do the same with less time or
+memory. 11 are complete enough to install. 24 more are prototypes that are being completed.
 
-> **These are prototypes, not replacements.** Each one does a single task of the original library. None is published yet,
-> so you can't install them. They are now being turned into exact copies, and the numbers will change on the way.
+[Back to Mac on Blood](../README.md) · [Ready to install](#ready-to-install) · [Prototypes](#prototypes) · [How it was measured](#how-it-was-measured) · [Ask for a library](../../../issues/new/choose)
 
-[Back to Mac on Blood](../README.md) · [Results](#results) · [How it was measured](#how-it-was-measured) · [Ask for a library](../../../issues/new/choose)
+## Ready to install
 
-## Results
+One `pip install` and your code stays the same: `import mistune` then uses the Blood version. `pip uninstall` brings the
+original back. You need a Mac with Apple silicon and macOS 15 or later, but not Blood. Each repository has the install line
+and says what is missing or different.
+
+| Repository | Original | For | Original (ms) | Blood (ms) | Faster | Memory, original (MB) | Memory, Blood (MB) | Original's tests passed |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [unidecode-blood](../../../../unidecode-blood) | [Unidecode](https://github.com/avian2/unidecode) | Text to ASCII | 0.158 | 0.0055 | 29 times | 22 | 23 | 65 of 65 |
+| [python-slugify-blood](../../../../python-slugify-blood) | [python-slugify](https://github.com/un33k/python-slugify) | Text for web addresses | 2.02 | 1.12 | 1.8 times | 27 | 24 | 140 of 141 |
+| [html2text-blood](../../../../html2text-blood) | [html2text](https://github.com/Alir3z4/html2text) | HTML to Markdown | 10.3 | 0.253 | 41 times | 26 | 26 | 196 of 196 |
+| [mistune-blood](../../../../mistune-blood) | [mistune](https://github.com/lepture/mistune) | Markdown to HTML | 17.6 | 0.239 | 74 times | 27 | 27 | 1,324 of 1,324 |
+| [python-docx-blood](../../../../python-docx-blood) | [python-docx](https://github.com/python-openxml/python-docx) | Word files | 90.6 | 35 | 2.6 times | 101 | 64 | 1,506 of 1,510 |
+| [jmespath-blood](../../../../jmespath-blood) | [jmespath](https://github.com/jmespath/jmespath.py) | Searching JSON | 2.83 | 0.154 | 18 times | 25 | 26 | All |
+| [jsonpath-ng-blood](../../../../jsonpath-ng-blood) | [jsonpath-ng](https://github.com/jsonpath-ng/jsonpath-ng) | Searching JSON | 6.32 | 0.822 | 7.7 times | 32 | 26 | 1,598 of 1,602 |
+| [phonenumbers-blood](../../../../phonenumbers-blood) | [phonenumbers](https://github.com/daviddrysdale/python-phonenumbers) | Phone numbers | 9.16 | 1.96 | 4.7 times | 28 | 27 | 320 of 320 |
+| [croniter-blood](../../../../croniter-blood) | [croniter](https://github.com/pallets-eco/croniter) | Times of repeated jobs | 0.605 | 0.158 | 3.8 times | 31 | 26 | 313 of 313 |
+| [jiwer-blood](../../../../jiwer-blood) | [JiWER](https://github.com/jitsi/jiwer) | Speech recognition errors | 12.5 | 0.775 | 16 times | 29 | 26 | 82 of 82 |
+| [wcwidth-blood](../../../../wcwidth-blood) | [wcwidth](https://github.com/jquast/wcwidth) | Width of text in a terminal | 0.0218 | 0.0132 | 1.7 times | 48 | 26 | 2,028 of 2,035 |
+
+- Each row is one mixed task with the same result in both versions: the fastest of at least 14 runs on an M4 Mac with
+  Python 3.13. Memory is the peak of the whole Python process, of which Python itself is about 17 MB.
+- Unidecode and jmespath save time but no memory here: both used 1 MB more.
+- Some other tasks gain less, and a few are slower. Very short `wcwidth` calls are one example. The repositories list them.
+- Tests were run on the installed package with the import unchanged. "Of" counts the tests that pass with the original and
+  can be loaded here. The ones that fail look at internals of the original, except one in python-slugify, which
+  is about letters that are new in Unicode.
+
+## Prototypes
+
+> **These are not replacements yet.** Each one does a single task of the original library, and you can't install them. The
+> numbers will change on the way.
+
+We first tested 25 libraries with one task each. In 24 the Blood version was faster, and in 1 it was slower. One of them,
+JiWER, is now complete and listed above.
 
 "Python" and "Blood" are milliseconds for one typical task. Lower is better. "All cases" covers the other tests too, and
 uses the more careful figure when two checks disagreed. A result says nothing about the parts that were not rebuilt.
@@ -56,7 +87,6 @@ uses the more careful figure when two checks disagreed. A result says nothing ab
 | Library | For | Task measured | Python (ms) | Blood (ms) | All cases | Limits |
 | --- | --- | --- | ---: | ---: | --- | --- |
 | [rouge-score](https://github.com/google-research/google-research/tree/master/rouge) | Scoring summaries | Score 100 short pairs, four scores | 175 | 2.74 | 11 to 79 times faster | `rougeL` alone on long texts gains more, mostly from a better method. With remembered word stems in Python the example would be about 25 to 30 times, by estimate. |
-| [JiWER](https://github.com/jitsi/jiwer) | Speech recognition errors | Compare 2,000 sentences word by word | 35.1 | 12.3 | 2 to 4 times faster | Default settings only. It does not check that every item is text. |
 | [seqeval](https://github.com/chakki-works/seqeval) | Scoring sequence labels | F1 score for 50,000 tokens | 41.9 | 1.87 | 3 to 25 times faster | Averages and report text still come from seqeval. No strict mode. Part of the gain is a better method. |
 | [NetworkX](https://github.com/networkx/networkx) | Graphs | PageRank for 20,000 nodes and 200,000 edges | 131 | 25.3 | 1.3 to 26 times faster | Four functions only, without most options. The path between two points had only a small, uncertain gain. |
 | [python_speech_features](https://github.com/jameslyons/python_speech_features) | Audio features | MFCC features for 10 s of audio | 4.37 | 1.53 | about 3 times faster | Default settings. FFT sizes must be a power of two. |
@@ -64,6 +94,8 @@ uses the more careful figure when two checks disagreed. A result says nothing ab
 | [umap-learn](https://github.com/lmcinnes/umap) | Showing data in two dimensions | Layout step for 150 points | 98.3 | 130 | **12 to 44% slower** | The original already compiles this step with Numba. Its mode with 10 threads is faster still. |
 
 ## How it was measured
+
+This is about the prototypes.
 
 - Both versions ran in the same Python process on a Mac with Apple silicon, in turns, with the same input. The table shows
   the median time.
@@ -74,7 +106,7 @@ uses the more careful figure when two checks disagreed. A result says nothing ab
   as approximate.
 - Some gains come from a better method or from skipped work, and not from the language. The limits say where we know this.
 
-"Python" is the original library as you install it. Some of them, such as umap-learn, chardet, TheFuzz and JiWER, already
+"Python" is the original library as you install it. Some of them, such as umap-learn, chardet and TheFuzz, already
 use compiled code.
 
 Mac on Blood is not affiliated with any of the original projects.

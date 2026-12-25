@@ -14,3 +14,47 @@
 	path = apps/git-crypt-blood
 	url = ../git-crypt-blood.git
 	branch = main
+[submodule "libraries/unidecode-blood"]
+	path = libraries/unidecode-blood
+	url = ../unidecode-blood.git
+	branch = main
+[submodule "libraries/python-slugify-blood"]
+	path = libraries/python-slugify-blood
+	url = ../python-slugify-blood.git
+	branch = main
+[submodule "libraries/croniter-blood"]
+	path = libraries/croniter-blood
+	url = ../croniter-blood.git
+	branch = main
+[submodule "libraries/jmespath-blood"]
+	path = libraries/jmespath-blood
+	url = ../jmespath-blood.git
+	branch = main
+[submodule "libraries/jsonpath-ng-blood"]
+	path = libraries/jsonpath-ng-blood
+	url = ../jsonpath-ng-blood.git
+	branch = main
+[submodule "libraries/html2text-blood"]
+	path = libraries/html2text-blood
+	url = ../html2text-blood.git
+	branch = main
+[submodule "libraries/mistune-blood"]
+	path = libraries/mistune-blood
+	url = ../mistune-blood.git
+	branch = main
+[submodule "libraries/phonenumbers-blood"]
+	path = libraries/phonenumbers-blood
+	url = ../phonenumbers-blood.git
+	branch = main
+[submodule "libraries/jiwer-blood"]
+	path = libraries/jiwer-blood
+	url = ../jiwer-blood.git
+	branch = main
+[submodule "libraries/wcwidth-blood"]
+	path = libraries/wcwidth-blood
+	url = ../wcwidth-blood.git
+	branch = main
+[submodule "libraries/python-docx-blood"]
+	path = libraries/python-docx-blood
+	url = ../python-docx-blood.git
+	branch = main

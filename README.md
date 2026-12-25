@@ -56,7 +56,9 @@ One app did not make it. FullscreenKeeper was dropped, because the
 - **[usbfluxd-blood](../../../usbfluxd-blood)** waits in the background with 2.2 MB of memory instead of 6.0 MB.
 - **[zen-browser-blood](../../../zen-browser-blood)** is a small browser inspired by Zen, on the Mac's own WebKit. It is
   not a copy of Zen and does much less.
-- **Python libraries:** 24 of 25 prototypes were faster than the original at the one task they do, and 1 was slower.
+- **[11 Python libraries](libraries/README.md#ready-to-install)** can be installed with pip and used without changing your
+  code. In one test task each, they were 1.7 to 74 times faster than the originals.
+- **24 more libraries** are prototypes. In a first test of one task each, 23 were faster than the original and 1 was slower.
 
 ## How the repositories fit together
 
@@ -64,14 +66,14 @@ Each app is a separate program in its own repository, so you can take one withou
 
 - one folder per topic, with a README that lists everything in it: [`apps/`](apps/README.md) and
   [`libraries/`](libraries/README.md)
-- links to the app repositories, as git submodules in `apps/`
+- links to the other repositories, as git submodules in `apps/` and `libraries/`
 - the shared [contributing guide](CONTRIBUTING.md), [security policy](SECURITY.md) and
   [code of conduct](CODE_OF_CONDUCT.md)
 
 ## Where it is going
 
 - Finish and check the apps that are being built.
-- Turn the library prototypes into exact copies that can be installed.
+- Turn the other library prototypes into exact copies that can be installed.
 - Offer ready-made downloads, so that you don't need to install Blood first.
 - Add more command line tools, machine learning tools and libraries. [Tell us which](../../issues/new/choose).
 
