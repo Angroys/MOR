@@ -1,0 +1,49 @@
+name: Report a bug or a difference
+description: A MOR tool fails, or does not behave like the original
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If you know which tool it is, you can also open the issue in that tool's own repository.
+        Remove passwords, tokens and personal data first. Report security problems privately, not here.
+  - type: input
+    id: tool
+    attributes:
+      label: Tool and commit
+      description: The commit is the output of `git rev-parse --short HEAD`.
+      placeholder: httpie-blood, commit 1a2b3c4
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to repeat it
+      description: The exact command, and a small input file if it needs one.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What the MOR tool does
+      description: Output and exit code.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What the original does
+      description: Output and exit code, with the version of the original. If you don't have it, say what you expected.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      description: Mac model, macOS version and the output of `blood --version`.
+      placeholder: Apple M4, macOS 15, blood 0.0.23
+    validations:
+      required: true
