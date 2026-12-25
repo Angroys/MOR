@@ -94,3 +94,51 @@
 	path = apps/openevolve-blood
 	url = ../openevolve-blood.git
 	branch = main
+[submodule "apps/commitlint-blood"]
+	path = apps/commitlint-blood
+	url = ../commitlint-blood.git
+	branch = main
+[submodule "apps/cookiecutter-blood"]
+	path = apps/cookiecutter-blood
+	url = ../cookiecutter-blood.git
+	branch = main
+[submodule "apps/git-filter-repo-blood"]
+	path = apps/git-filter-repo-blood
+	url = ../git-filter-repo-blood.git
+	branch = main
+[submodule "apps/jc-blood"]
+	path = apps/jc-blood
+	url = ../jc-blood.git
+	branch = main
+[submodule "apps/nodemon-blood"]
+	path = apps/nodemon-blood
+	url = ../nodemon-blood.git
+	branch = main
+[submodule "apps/pre-commit-blood"]
+	path = apps/pre-commit-blood
+	url = ../pre-commit-blood.git
+	branch = main
+[submodule "apps/svgo-blood"]
+	path = apps/svgo-blood
+	url = ../svgo-blood.git
+	branch = main
+[submodule "apps/trash-cli-blood"]
+	path = apps/trash-cli-blood
+	url = ../trash-cli-blood.git
+	branch = main
+[submodule "apps/codespell-blood"]
+	path = apps/codespell-blood
+	url = ../codespell-blood.git
+	branch = main
+[submodule "apps/evo-blood"]
+	path = apps/evo-blood
+	url = ../evo-blood.git
+	branch = main
+[submodule "apps/fanbar-blood"]
+	path = apps/fanbar-blood
+	url = ../fanbar-blood.git
+	branch = main
+[submodule "apps/vscode-blood"]
+	path = apps/vscode-blood
+	url = ../vscode-blood.git
+	branch = main

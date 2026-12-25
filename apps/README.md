@@ -1,10 +1,10 @@
 # Apps rebuilt in Blood
 
-These apps are tested and added. Each one has its own repository with a README that covers building, use and all known
+These apps are tested and added, and most are not full copies yet. Each one has its own repository with a README that covers building, use and all known
 limits. They are first versions, for Macs with Apple silicon, and [Blood](https://github.com/anomalyco/blood) itself is
 pre-alpha.
 
-[Back to Mac on Blood](../README.md) · [Results](#results) · [Being built](#being-built) · [Ask for an app](../../../issues/new/choose)
+[Back to Mac on Blood](../README.md) · [Results](#results) · [Ask for an app](../../../issues/new/choose)
 
 ## Developer tools
 
@@ -41,6 +41,67 @@ Node.
 - **Status:** first version, with all 53 rules. The output was the same on 566 real files with five configurations.
 - **Missing:** rules and configurations written in JavaScript, and configurations from npm packages.
 
+### [pre-commit-blood](../../../../pre-commit-blood)
+
+Runs git hooks with the commands, configuration and output of [pre-commit](https://github.com/pre-commit/pre-commit) 4.7.0.
+
+- **Status:** first version. Some languages, such as Go and Docker, were only tested with stand-ins.
+- **Missing:** nothing known that pre-commit has, except Windows.
+
+### [commitlint-blood](../../../../commitlint-blood)
+
+Checks commit messages with the rules and messages of [commitlint](https://github.com/conventional-changelog/commitlint)
+21.3.0.
+
+- **Status:** partial first version.
+- **Missing:** configurations and plugins written in JavaScript or TypeScript.
+
+### [git-filter-repo-blood](../../../../git-filter-repo-blood)
+
+Rewrites the history of a git repository and gives the same commit ids as
+[git-filter-repo](https://github.com/newren/git-filter-repo).
+
+- **Status:** partial first version. Work on a fresh clone and keep the original.
+- **Missing:** Python callbacks, `--sensitive-data-removal` and some other options.
+
+### [codespell-blood](../../../../codespell-blood)
+
+Finds and corrects common misspellings with the dictionaries of
+[codespell](https://github.com/codespell-project/codespell) 2.4.3.
+
+- **Status:** partial first version.
+- **Missing:** `--interactive`, `--regex` and three other options.
+
+### [nodemon-blood](../../../../nodemon-blood)
+
+Restarts a command when files change and reads the same `nodemon.json` as [nodemon](https://github.com/remy/nodemon).
+
+- **Status:** partial first version.
+- **Missing:** polling, `events`, `--dump`, `watchOptions` and use as a Node module.
+
+### [cookiecutter-blood](../../../../cookiecutter-blood)
+
+Creates projects from local [Cookiecutter](https://github.com/cookiecutter/cookiecutter) templates.
+
+- **Status:** partial first version.
+- **Missing:** templates from Git, URLs or zip files, replay, and parts of the template language.
+
+### [svgo-blood](../../../../svgo-blood)
+
+Makes SVG files smaller with the safest steps of [SVGO](https://github.com/svg/svgo).
+
+- **Status:** partial first version. SVGO's default makes files about 5% smaller.
+- **Missing:** several plugins of SVGO and configuration in JavaScript.
+
+### [vscode-blood](../../../../vscode-blood)
+
+A code editor for macOS that aims to become a copy of Visual Studio Code, based on
+[Code - OSS](https://github.com/microsoft/vscode). It uses no Electron. It is not made or endorsed by Microsoft.
+
+- **Status:** early. Editing, search, settings and a terminal work. It was only tested without a visible window, and never measured
+  against VS Code.
+- **Missing:** source control, extensions, debugging and language servers.
+
 ## Terminal tools
 
 ### [tldr-blood](../../../../tldr-blood)
@@ -50,6 +111,21 @@ Shows short help pages for commands, like the
 
 - **Status:** first version. 8,715 pages looked the same in five modes.
 - **Missing:** `TLDR_ALLOW_INSECURE`, servers without TLS 1.3 and `ftp://` sources.
+
+### [jc-blood](../../../../jc-blood)
+
+Turns the output of common commands into JSON with the keys and values of [jc](https://github.com/kellyjonbrazil/jc) 1.27.0.
+
+- **Status:** partial first version.
+- **Missing:** most parsers of jc, YAML output and streaming.
+
+### [trash-cli-blood](../../../../trash-cli-blood)
+
+Moves files to a trash folder instead of deleting them, in the format of
+[trash-cli](https://github.com/andreafrancia/trash-cli).
+
+- **Status:** partial first version. Keep backups.
+- **Missing:** `trash-rm`, trash folders on other volumes and several options.
 
 ## AI tools
 
@@ -76,6 +152,13 @@ Keeps memories for AI agents as Markdown files. It covers only the local part of
 
 - **Status:** first version, not a full copy.
 - **Missing:** search by meaning, user profiles, the server and everything else that needs a model.
+
+### [evo-blood](../../../../evo-blood)
+
+Runs automated experiments in a repository: the local engine of [evo](https://github.com/evo-hq/evo).
+
+- **Status:** partial first version.
+- **Missing:** the dashboard, agents, remote runs and several commands.
 
 ### [minbpe-blood](../../../../minbpe-blood)
 
@@ -111,6 +194,15 @@ Shares iOS devices that are connected to other computers through one local socke
 - **Not tested:** a real iPhone or iPad, the system's own socket, running as root, IPv6 and long-term use.
 - **Take care:** the protocol has no encryption or authentication. Use it only on networks you trust.
 
+## Mac utilities
+
+### [fanbar-blood](../../../../fanbar-blood)
+
+Temperatures and fan speed in the menu bar: the core of [FanBar](https://github.com/helson-lin/FanBar).
+
+- **Status:** partial first version. Fan control was only tested with a simulator, never on real fans.
+- **Missing:** fan control from the menu, custom presets, charts, alerts and the settings window.
+
 ## Browsers
 
 ### [zen-browser-blood](../../../../zen-browser-blood)
@@ -145,6 +237,17 @@ Lower is better. Times are approximate.
 | minbpe-blood | Train 512 tokens on 0.2 MB | 14.9 s, 39 MB | 0.01 s, 5 MB |
 | datasketch-blood | Near-duplicates in 20,000 lines | 18 s, 176 MB | 0.4 s, 15 MB |
 | sacrebleu-blood | BLEU for 3,000 lines | 0.82 s, 74 MB | 0.02 s, 5 MB |
+| pre-commit-blood | `run -a`, 1,000 files | 1.01 s, 43 MB | 0.17 s, 8 MB |
+| commitlint-blood | One message | 0.33 s, 76 MB | under 0.01 s, 3 MB |
+| git-filter-repo-blood | Keep one folder, 8,000 commits | 1.42 s, 46 MB | 0.95 s, 7 MB |
+| codespell-blood | Folder of 25 MB | 1.20 s, 35 MB | 0.09 s, 4 MB |
+| nodemon-blood | Idle memory | 55 MB | 6 MB |
+| cookiecutter-blood | Small template | 0.31 s, 48 MB | under 0.01 s, 3 MB |
+| svgo-blood | 443 files, same steps | 1.19 s, 360 MB | 0.16 s, 55 MB |
+| jc-blood | `ls -l`, 12,000 files | 0.11 s, 41 MB | 0.01 s, 6 MB |
+| trash-cli-blood | Put 2,000 files | 4.2 s, 25 to 27 MB | 2.6 s, 2 to 3 MB |
+| evo-blood | `status`, 500 experiments | 0.13 s, 44 MB | under 0.01 s, 5 MB |
+| fanbar-blood | Memory after a minute | 12.7 MB | 10.9 MB |
 | zen-browser-blood | Memory with the same five web pages | 1,354 to 1,390 MB | 393 MB |
 
 - **httpie-blood, git-crypt-blood, usbfluxd-blood:** Apple M4. The transfer speed of usbfluxd-blood is about the same as
@@ -154,25 +257,5 @@ Lower is better. Times are approximate.
 - **zen-browser-blood:** Zen 1.27b, Apple M2 with 8 GB, five public web pages, no window, all processes counted. Zen has
   many more features, and zen-browser-blood uses the Mac's WebKit instead of Zen's Firefox engine, which explains part of
   the gap.
-
-## Being built
-
-These are not published and have no confirmed results yet. An app moves up when it passes its tests and a second check.
-
-**Developer tools**
-
-- [pre-commit](https://github.com/pre-commit/pre-commit): runs git hooks
-- [commitlint](https://github.com/conventional-changelog/commitlint): checks commit messages
-- [git-filter-repo](https://github.com/newren/git-filter-repo): rewrites git history
-- [nodemon](https://github.com/remy/nodemon): restarts a command when files change
-- [Cookiecutter](https://github.com/cookiecutter/cookiecutter): creates projects from templates
-- [codespell](https://github.com/codespell-project/codespell): finds common spelling mistakes
-- [SVGO](https://github.com/svg/svgo): makes SVG files smaller
-- vscode-blood: a code editor based on [Code - OSS](https://github.com/microsoft/vscode), just started
-
-**Terminal tools**
-
-- [trash-cli](https://github.com/andreafrancia/trash-cli): moves files to a trash folder
-- [jc](https://github.com/kellyjonbrazil/jc): turns the output of commands into JSON
 
 Mac on Blood is not affiliated with any of the original projects.

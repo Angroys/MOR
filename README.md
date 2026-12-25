@@ -15,7 +15,7 @@ have to learn anything new. Every tool is measured next to its original, and an 
 
 | Topic | What you find there | Today |
 | --- | --- | --- |
-| [Apps](apps/README.md) | Command line tools and Mac apps | 13 tested and added, 10 being built |
+| [Apps](apps/README.md) | Command line tools and Mac apps | 25 added, most of them not full copies yet |
 | [Libraries](libraries/README.md) | Python libraries | 11 ready to install, 24 prototypes |
 
 [Why](#why-mac-on-blood-exists) · [How it works](#how-a-tool-gets-rebuilt) · [Quick start](#quick-start) · [Contribute](#contribute) · [Questions](#questions) · [Results](#results)
@@ -58,6 +58,7 @@ One app did not make it. FullscreenKeeper was dropped, because the
   not a copy of Zen and does much less.
 - **[yamllint-blood](../../../yamllint-blood)** and **[markdownlint-blood](../../../markdownlint-blood)** check hundreds of files
   in a fraction of a second, with the messages of the originals.
+- **[pre-commit-blood](../../../pre-commit-blood)** runs three hooks on 1,000 files in 0.17 s instead of 1.01 s.
 - **[tldr-blood](../../../tldr-blood)** shows a help page in 0.01 s instead of 0.14 s.
 - **Six AI tools**, from tokenizers to translation scores, are on the [apps page](apps/README.md#ai-tools).
 - **[11 Python libraries](libraries/README.md#ready-to-install)** can be installed with pip and used without changing your
@@ -76,7 +77,7 @@ Each app is a separate program in its own repository, so you can take one withou
 
 ## Where it is going
 
-- Finish and check the apps that are being built.
+- Turn the partial apps into full copies.
 - Turn the other library prototypes into exact copies that can be installed.
 - Offer ready-made downloads, so that you don't need to install Blood first.
 - Add more command line tools, machine learning tools and libraries. [Tell us which](../../issues/new/choose).
@@ -131,7 +132,7 @@ of memory, where HTTPie used 50 MB. Blood's TLS has not been audited, so use HTT
 
 **Are these drop-in replacements?**
 Not yet. The goal is an exact copy, and a difference from the original counts as a bug unless the README explains it.
-Each README lists what is missing. Two are not full copies: zen-browser-blood is a small browser inspired by Zen, and everos-blood covers one part of EverOS.
+Each README lists what is missing. Many are partial today, and [the apps page](apps/README.md) says which.
 
 **Can I use the Python libraries?**
 Yes, [11 of them](libraries/README.md#ready-to-install). After one `pip install`, your imports use the Blood version. The other
@@ -162,6 +163,17 @@ One key result per tested app. Lower is better.
 | minbpe-blood | Train 512 tokens on 0.2 MB | 14.9 s, 39 MB | 0.01 s, 5 MB |
 | datasketch-blood | Near-duplicates in 20,000 lines | 18 s, 176 MB | 0.4 s, 15 MB |
 | sacrebleu-blood | BLEU for 3,000 lines | 0.82 s, 74 MB | 0.02 s, 5 MB |
+| pre-commit-blood | `run -a`, 1,000 files | 1.01 s, 43 MB | 0.17 s, 8 MB |
+| commitlint-blood | One message | 0.33 s, 76 MB | under 0.01 s, 3 MB |
+| git-filter-repo-blood | Keep one folder, 8,000 commits | 1.42 s, 46 MB | 0.95 s, 7 MB |
+| codespell-blood | Folder of 25 MB | 1.20 s, 35 MB | 0.09 s, 4 MB |
+| nodemon-blood | Idle memory | 55 MB | 6 MB |
+| cookiecutter-blood | Small template | 0.31 s, 48 MB | under 0.01 s, 3 MB |
+| svgo-blood | 443 files, same steps | 1.19 s, 360 MB | 0.16 s, 55 MB |
+| jc-blood | `ls -l`, 12,000 files | 0.11 s, 41 MB | 0.01 s, 6 MB |
+| trash-cli-blood | Put 2,000 files | 4.2 s, 25 to 27 MB | 2.6 s, 2 to 3 MB |
+| evo-blood | `status`, 500 experiments | 0.13 s, 44 MB | under 0.01 s, 5 MB |
+| fanbar-blood | Memory after a minute | 12.7 MB | 10.9 MB |
 | zen-browser-blood | Memory with the same five web pages | 1,354 to 1,390 MB | 393 MB |
 
 Zen has many more features, and zen-browser-blood uses the Mac's WebKit instead of Zen's Firefox engine, which explains
