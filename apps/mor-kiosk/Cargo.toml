@@ -1,0 +1,9 @@
+[package]
+name = "mor-kiosk"
+version = "0.1.0"
+description = "Shows a website full screen on an external display"
+license = "GPL-3.0-or-later"
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]

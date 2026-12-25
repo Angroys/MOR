@@ -1,0 +1,9 @@
+[package]
+name = "mor-dock"
+version = "0.1.0"
+description = "Saves and switches Dock presets"
+license = "GPL-3.0-or-later"
+edition.workspace = true
+repository.workspace = true
+
+[dependencies]
