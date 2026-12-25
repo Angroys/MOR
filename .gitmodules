@@ -10,3 +10,7 @@
 	path = apps/httpie-blood
 	url = ../httpie-blood.git
 	branch = main
+[submodule "apps/git-crypt-blood"]
+	path = apps/git-crypt-blood
+	url = ../git-crypt-blood.git
+	branch = main
