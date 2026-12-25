@@ -1,0 +1,81 @@
+/// The same small kernels as ../rust/main.rs. Prints `name microseconds checksum`.
+namespace kernels
+
+fn next(mut x: u64) -> u64 {
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    x
+}
+
+fn sort_kernel() -> u64 {
+    let x: u64 = 88172645463325252
+    let v = Vec.with_capacity<u64>(2_000_000)
+    for _ in 0..2_000_000 { v.push(next(mut x)) }
+    v.sort()
+    v[1000] ^ v[1_000_000]
+}
+
+fn map_kernel() -> u64 {
+    let x: u64 = 88172645463325252
+    let m = Map.new<u64, u64>()
+    for i in 0..1_000_000 { m.insert(next(mut x) % 700_000, i) }
+    let hits: u64 = 0
+    for k in 0..1_000_000 { if m.contains(k) { hits += 1 } }
+    hits
+}
+
+fn words_kernel() -> u64 {
+    let x: u64 = 88172645463325252
+    let text = std.bytes.Bytes.new()
+    for _ in 0..1_000_000 {
+        text.push_str("w")
+        text.push_u64(next(mut x) % 50_000)
+        text.push_byte(' ')
+    }
+    let s = std.text.from_utf8_lossy(text)
+    let m = Map.new<str, u64>()
+    for w in s.split(" ") {
+        if w.len() == 0 { continue }
+        let n = m.lookup(w) ?? 0
+        m.insert(w.clone(), n + 1)
+    }
+    m.len()
+}
+
+fn matrix_kernel() -> u64 {
+    let n: u64 = 400
+    let a = Vec.filled<f64>(n * n, 1.5)
+    let b = Vec.filled<f64>(n * n, 2.0)
+    let c = Vec.filled<f64>(n * n, 0.0)
+    for i in 0..n { for k in 0..n {
+        let f = a[i * n + k]
+        for j in 0..n { c[i * n + j] = c[i * n + j] + f * b[k * n + j] }
+    } }
+    c[n + 1].to_u64()
+}
+
+fn fib(n: u64) -> u64 { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }
+
+fn report(name: str, began: u64, sum: u64) needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let us = (std.sys.Clock.now() - began) / 1000
+    std.sys.Stdio.write_out("$name $us $sum\n")?
+}
+
+pub fn main() needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let t = std.sys.Clock.now()
+    let r = sort_kernel()
+    report("sort", t, r)?
+    t = std.sys.Clock.now()
+    r = map_kernel()
+    report("map", t, r)?
+    t = std.sys.Clock.now()
+    r = words_kernel()
+    report("words", t, r)?
+    t = std.sys.Clock.now()
+    r = matrix_kernel()
+    report("matrix", t, r)?
+    t = std.sys.Clock.now()
+    r = fib(38)
+    report("fib", t, r)?
+}

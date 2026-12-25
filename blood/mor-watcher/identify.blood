@@ -1,0 +1,221 @@
+/// Decides which agent a command line belongs to. Only the agent, provider and model names ever
+/// leave this file; arguments, URLs and environment values are never forwarded.
+namespace watcher.identify
+
+@derive(Eq)
+pub struct Agent {
+    pub agent: str
+    pub openrouter: bool
+    pub model: Option<str>
+    pub remote: bool
+}
+
+const RUNTIMES: [str; 5] = ["node", "nodejs", "bun", "bash", "sh"]
+const IGNORED: [str; 6] = [
+    "CursorUIViewService", "chrome_crashpad_handler", "chrome-native-host", "Claude Helper", "bg-pty-host", "bg-spare",
+]
+const KEYS: [str; 8] = ["sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "AIza"]
+const PROMPTS: [str; 5] = ["--prompt", "-p", "--message", "--query", "--"]
+
+fn one_of(xs: [str], s: str) -> bool {
+    for x in xs { if x == s { return true } }
+    false
+}
+
+/// Node's `path.basename` for POSIX paths.
+pub fn basename(path: str) -> str {
+    let end = path.len()
+    while end > 0 && path.byte(end - 1) == '/' { end -= 1 }
+    let start = end
+    while start > 0 && path.byte(start - 1) != '/' { start -= 1 }
+    path[start..end].clone()
+}
+
+fn known(name: str) -> Option<str> {
+    if name == "claude" { return .Some("Claude") }
+    if name == "codex" { return .Some("Codex") }
+    if name == "opencode" { return .Some("OpenCode") }
+    if name == "gemini" || name == "agy" || name == "antigravity" { return .Some("Gemini") }
+    if name == "cursor" { return .Some("Cursor") }
+    .None
+}
+
+fn is_runtime(name: str) -> bool {
+    if one_of(RUNTIMES, name) { return true }
+    if !name.starts_with("python") { return false }
+    for i in 6..name.len() {
+        let b = name.byte(i)
+        if !((b >= '0' && b <= '9') || b == '.') { return false }
+    }
+    true
+}
+
+/// Everything after these is prompt text, not options.
+fn starts_prompt(arg: str) -> bool {
+    for p in PROMPTS {
+        if arg.starts_with(p) && (arg.len() == p.len() || arg.byte(p.len()) == '=') { return true }
+    }
+    false
+}
+
+fn is_router_url(s: str) -> bool {
+    let n: u64 = if watcher.text.starts_with_ci(s, "https://openrouter.ai") { 21 }
+        else if watcher.text.starts_with_ci(s, "http://openrouter.ai") { 20 } else { 0 }
+    n > 0 && (s.len() == n || s.byte(n) == '/' || s.byte(n) == ':')
+}
+
+fn mentions_router_url(arg: str) -> bool {
+    if is_router_url(arg) { return true }
+    // --some-option=https://openrouter.ai/...
+    if !arg.starts_with("--") { return false }
+    let at = arg.find("=") ?? return false
+    if at == 2 { return false }
+    for i in 2..at { if !(watcher.text.is_word(arg.byte(i)) || arg.byte(i) == '-') { return false } }
+    is_router_url(arg[at + 1..].clone())
+}
+
+fn is_name(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !(watcher.text.is_word(b) || b == '.' || b == '-') { return false }
+    }
+    s.len() > 0
+}
+
+/// Up to two `owner/` parts, then a name with an optional `:variant`, and nothing key-like.
+fn is_model(value: str) -> bool {
+    if value.len() > 120 { return false }
+    let parts = value.split("/")
+    if parts.len() > 3 { return false }
+    for i in 0..parts.len() {
+        let part = parts[i].clone()
+        for k in KEYS { if watcher.text.starts_with_ci(part, k) { return false } }
+        if i + 1 < parts.len() {
+            if !is_name(part) { return false }
+        } else {
+            let colon = part.find(":") ?? part.len()
+            if colon == 0 || !watcher.text.is_alnum(part.byte(0)) || !is_name(part[0..colon].clone()) { return false }
+            if colon < part.len() && !is_name(part[colon + 1..].clone()) { return false }
+        }
+    }
+    true
+}
+
+fn is_router_model(s: str) -> bool {
+    watcher.text.starts_with_ci(s, "openrouter/") || watcher.text.ends_with_ci(s, ":free")
+}
+
+fn words(command: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    for i in 0..=command.len() {
+        if i == command.len() || command.byte(i) == ' ' || (command.byte(i) >= 9 && command.byte(i) <= 13) {
+            if i > start { out.push(command[start..i].clone()) }
+            start = i + 1
+        }
+    }
+    out
+}
+
+pub fn identify(command: str) -> Option<Agent> {
+    for s in IGNORED { if command.contains(s) { return .None } }
+    // Split on whitespace like the original, so a path containing spaces is cut the same way.
+    let argv = words(command)
+    if argv.len() == 0 { return .None }
+    let index: u64 = if is_runtime(basename(argv[0])) { 1 } else { 0 }
+    if index >= argv.len() { return .None }
+    let entry = argv[index].clone()
+    let name = watcher.text.to_lower(basename(entry))
+    let exts: Vec<str> = [".cjs", ".mjs", ".js", ".py"]
+    for ext in exts {
+        if name.ends_with(ext) {
+            name = name[0..name.len() - ext.len()].clone()
+            break
+        }
+    }
+
+    let agent = known(name)
+    if entry.contains("@anthropic-ai/claude-code/") { agent = .Some("Claude") }
+    if entry.contains("@google/gemini-cli/") { agent = .Some("Gemini") }
+    if agent.is_none() && !(name == "openrouter" || name == "aider" || name == "goose" || name == "cline") { return .None }
+
+    let router = name == "openrouter"
+    let model: Option<str> = .None
+    let i = index + 1
+    while i < argv.len() {
+        let arg = argv[i].clone()
+        i += 1
+        if starts_prompt(arg) { break }
+        if watcher.text.starts_with_ci(arg, "--openrouter") && (arg.len() == 12 || arg.byte(12) == '-') { router = true }
+        if watcher.text.eq_ci(arg, "--provider=openrouter") || mentions_router_url(arg) { router = true }
+        if arg == "--provider" && i < argv.len() && argv[i] == "openrouter" { router = true }
+
+        let value = ""
+        if arg == "--model" || arg == "-m" {
+            if i < argv.len() { value = argv[i].clone() }
+            i += 1
+        } else if arg.starts_with("--model=") && arg.len() > 8 {
+            value = arg[8..].clone()
+        } else if arg.starts_with("-m=") && arg.len() > 3 {
+            value = arg[3..].clone()
+        } else if is_router_model(arg) {
+            value = arg.clone()
+        }
+        if value.len() > 0 && is_model(value) {
+            if is_router_model(value) { router = true }
+            model = .Some(value)
+        }
+    }
+
+    let remote = command.contains("remote-control")
+    if router { return .Some(Agent { agent: "OpenCode", openrouter: true, model, remote }) }
+    match agent {
+        .Some(a) => .Some(Agent { agent: a.clone(), openrouter: false, model, remote })
+        .None => .None
+    }
+}
+
+/// `agent|openrouter|model`, or `-` when the command isn't an agent.
+fn brief(command: str) -> str {
+    match identify(command) {
+        .Some(a) => {
+            let model = match a.model { .Some(m) => m.clone(), .None => "" }
+            "${a.agent}|${a.openrouter}|$model"
+        }
+        .None => "-"
+    }
+}
+
+test "agents" {
+    assert brief("claude") == "Claude|false|"
+    assert brief("/opt/bin/Codex --model gpt-5") == "Codex|false|gpt-5"
+    assert brief("node /x/@google/gemini-cli/dist/index.js") == "Gemini|false|"
+    assert brief("python3.12 /x/agy.py") == "Gemini|false|"
+    assert brief("node server.js") == "-"
+    assert brief("node") == "-"
+    assert brief("aider") == "-"
+    assert brief("") == "-"
+    assert brief("/Applications/Foo Bar/claude") == "-"
+    assert brief("claude bg-spare") == "-"
+}
+
+test "openrouter" {
+    assert brief("aider --model openrouter/a/b:free") == "OpenCode|true|openrouter/a/b:free"
+    assert brief("aider openrouter/a/b:free") == "OpenCode|true|openrouter/a/b:free"
+    assert brief("claude --provider openrouter") == "OpenCode|true|"
+    assert brief("claude --base-url=https://openrouter.ai/api") == "OpenCode|true|"
+    assert brief("claude https://openrouter.ai.evil.test") == "Claude|false|"
+    assert brief("claude --openrouter-key") == "OpenCode|true|"
+    assert brief("claude --openrouters") == "Claude|false|"
+}
+
+test "prompts and keys never become models" {
+    assert brief("claude -p --model secret") == "Claude|false|"
+    assert brief("claude --prompt=x -m y") == "Claude|false|"
+    assert brief("claude --permission-mode x -m opus") == "Claude|false|opus"
+    assert brief("claude -m sk-abc") == "Claude|false|"
+    assert brief("claude -m a/ghp_abc") == "Claude|false|"
+    assert brief("claude -m a/b/c/d") == "Claude|false|"
+    assert brief("claude -m -x") == "Claude|false|"
+    assert brief("claude -m") == "Claude|false|"
+}

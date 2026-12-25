@@ -1,0 +1,69 @@
+/// Optional JSON config: who and what machine to report, and names for your project folders.
+namespace watcher.config
+
+@std.Json(deny_unknown_fields) @derive(std.Json)
+pub struct Config {
+    pub person: str = "Mac user"
+    pub device: str = "Mac mini"
+    pub workspaces: Vec<Workspace> = []
+}
+
+/// Matches when the working directory contains one of these folders, ignoring case.
+@std.Json(deny_unknown_fields) @derive(std.Json)
+pub struct Workspace {
+    /// Whole folder names.
+    pub folders: Vec<str> = []
+    /// Starts of folder names, up to a word boundary: `ml` matches `ml-tools`, not `mlops`.
+    pub prefixes: Vec<str> = []
+    pub name: str
+    pub tag: str = "main"
+}
+
+fn has_prefix_word(folder: str, prefix: str) -> bool {
+    if prefix.len() == 0 || !watcher.text.starts_with_ci(folder, prefix) { return false }
+    let before = watcher.text.is_word(prefix.byte(prefix.len() - 1))
+    let after = folder.len() > prefix.len() && watcher.text.is_word(folder.byte(prefix.len()))
+    before != after
+}
+
+fn matches(w: Workspace, path: str) -> bool {
+    let parts = path.split("/")
+    for i in 1..parts.len() {
+        for f in w.folders { if watcher.text.eq_ci(parts[i], f) { return true } }
+        for p in w.prefixes { if has_prefix_word(parts[i], p) { return true } }
+    }
+    false
+}
+
+pub struct Place { pub project: Option<str>, pub tag: str }
+
+pub fn place(c: Config, path: str) -> Place {
+    for w in c.workspaces {
+        if matches(w, path) { return Place { project: .Some(w.name.clone()), tag: w.tag.clone() } }
+    }
+    let folder = watcher.identify.basename(path)
+    Place { project: if folder.len() > 0 { .Some(folder) } else { .None }, tag: "main" }
+}
+
+fn at(c: Config, path: str) -> str {
+    let p = place(c, path)
+    "${p.project ?? "-"}|${p.tag}"
+}
+
+test "matching" {
+    let c = std.json.decode<Config>(r#"{"workspaces": [
+        {"folders": ["website"], "name": "Website", "tag": "web"},
+        {"prefixes": ["ml"], "name": "Research Lab", "tag": "research"}]}"#)?
+    assert c.person == "Mac user"
+    assert at(c, "/u/Website/src") == "Website|web"
+    assert at(c, "/u/website-old") == "website-old|main"
+    assert at(c, "/u/ml-tools/x") == "Research Lab|research"
+    assert at(c, "/u/mlops") == "mlops|main"
+    assert at(c, "/") == "-|main"
+    assert at(c, "") == "-|main"
+}
+
+test "typos are errors" {
+    let r = try std.json.decode<Config>(r#"{"persn": "x"}"#)
+    assert r.is_err()
+}
