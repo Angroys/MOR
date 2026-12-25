@@ -1,9 +1,0 @@
-[package]
-name = "mor-fanbar"
-version = "0.1.0"
-description = "Menu bar temperature monitor and fan controller"
-license = "GPL-3.0-only"
-edition.workspace = true
-repository.workspace = true
-
-[dependencies]
