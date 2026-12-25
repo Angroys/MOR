@@ -1,57 +1,155 @@
-# MOR
+# MOR: popular open source tools rebuilt in Blood
 
-Everyday apps and tools, rebuilt in [Blood](https://github.com/anomalyco/blood) to use less memory and processor time.
+Many tools we use every day are small programs with a big engine behind them. Sending one web request with HTTPie starts
+Python and takes about 50 MB of memory, although the work itself needs very little. MOR takes tools like that and rebuilds
+them in the [Blood programming language](https://github.com/anomalyco/blood), so that they do the same job with less
+memory and less processor time.
 
-Each app has its own repository and is linked here as a submodule in `apps/`, so you can take one without the rest. An
-app stays only if it is lighter or faster than the original.
+The goal is an exact copy: the same commands, the same output, the same files. If you know the original, you should not
+have to learn anything new. Every tool is measured next to its original, and an app stays only if it is lighter or faster.
 
 > **Experimental.** Blood is pre-alpha and MOR is only days old. Keep the original apps installed, and don't trust MOR
 > with real secrets or fan control yet.
 
-## Apps
+| Topic | What you find there | Today |
+| --- | --- | --- |
+| [Apps](apps/README.md) | Command line tools and Mac apps | 4 tested and added, 19 being built |
+| [Libraries](libraries/README.md) | Python libraries | 25 prototypes tested, none published yet |
 
-| App | What it does | Based on | Status |
-| --- | --- | --- | --- |
-| [zen-browser-blood](apps/zen-browser-blood) | Browser with vertical tabs, workspaces and split view | Inspired by [Zen](https://github.com/zen-browser/desktop) | First version |
-| [usbfluxd-blood](apps/usbfluxd-blood) | Shares iOS devices connected to other computers | [usbfluxd](https://github.com/corellium/usbfluxd) | First version, not tried with a real device |
-| [httpie-blood](apps/httpie-blood) | Command line HTTP client | [HTTPie](https://github.com/httpie/cli) | First version |
-| git-crypt-blood | Encrypts chosen files in a git repository | [git-crypt](https://github.com/AGWA/git-crypt) | In progress |
-| middleclick-blood | Middle click with a three-finger tap | [MiddleClick](https://github.com/artginzburg/MiddleClick) | In progress |
-| fanbar-blood | Temperatures and fan speed in the menu bar | [FanBar](https://github.com/helson-lin/FanBar) | In progress |
-| dockflow-blood | Saves and switches Dock layouts | Original program | In progress |
+[Why](#why-mor-exists) · [How it works](#how-a-tool-gets-rebuilt) · [Quick start](#quick-start) · [Contribute](#contribute) · [Questions](#questions) · [Results](#results)
 
-More command line and machine learning tools are being built, and join this list once they pass their tests.
+## Why MOR exists
 
-**Tried and dropped:** FullscreenKeeper, because the [original](https://github.com/fratayaydn/fullscreenkeeper) uses less
-memory.
+Python and Node make it quick to write a useful tool. The cost comes later, each time the tool runs: the whole language
+has to start first. You notice it in a git hook that runs on every commit, in a script that calls a tool hundreds of
+times, or on a Mac with 8 GB of memory.
+
+Blood compiles to small native programs without a garbage collector. It is also very young, and nobody knows yet how well
+it works for everyday software. MOR tries to find out with real tools and real measurements, and it publishes the cases
+where Blood does not win too.
+
+## How a tool gets rebuilt
+
+1. **Choose.** The original is open source, its license allows a port, and people use it.
+2. **Study.** One version of the original is the reference. Its behavior decides what is right.
+3. **Rebuild.** The port is written in Blood only, with the original's license and credits.
+4. **Compare.** Both programs get the same input, and their output, messages and exit codes are compared. The cases that
+   can be automated become tests.
+5. **Measure.** Both run on the same Mac with the same work. Time and memory are written down, good or bad.
+6. **Check again.** The results are repeated in a second, separate check before the tool joins the list.
+
+**When is a tool added?** When its tests pass, it was compared with the original, its results held up in the second check,
+and its README says what is missing. It must be lighter or faster than the original. "Added" does not mean complete: every
+tool here is still a first version.
+
+One app did not make it. FullscreenKeeper was dropped, because the
+[original](https://github.com/fratayaydn/fullscreenkeeper) uses less memory.
+
+## What works so far
+
+- **[httpie-blood](../../../httpie-blood)** sends a small request in under 0.01 s with 3 MB of memory. HTTPie took 0.15 s
+  and 50 MB. On 154 test command lines, 146 gave the same output, messages and exit code.
+- **[git-crypt-blood](../../../git-crypt-blood)** encrypts a 100 MB file in 0.18 s, where git-crypt took 2.43 s. A
+  repository made with either tool opens with the other.
+- **[usbfluxd-blood](../../../usbfluxd-blood)** waits in the background with 2.2 MB of memory instead of 6.0 MB.
+- **[zen-browser-blood](../../../zen-browser-blood)** is a small browser inspired by Zen, on the Mac's own WebKit. It is
+  not a copy of Zen and does much less.
+- **Python libraries:** 24 of 25 prototypes were faster than the original at the one task they do, and 1 was slower.
+
+## How the repositories fit together
+
+Each app is a separate program in its own repository, so you can take one without the rest. This repository connects them:
+
+- one folder per topic, with a README that lists everything in it: [`apps/`](apps/README.md) and
+  [`libraries/`](libraries/README.md)
+- links to the app repositories, as git submodules in `apps/`
+- the shared [contributing guide](CONTRIBUTING.md), [security policy](SECURITY.md) and
+  [code of conduct](CODE_OF_CONDUCT.md)
+
+## Where it is going
+
+- Finish and check the apps that are being built.
+- Turn the library prototypes into exact copies that can be installed.
+- Offer ready-made downloads, so that you don't need to install Blood first.
+- Add more command line tools, machine learning tools and libraries. [Tell us which](../../issues/new/choose).
+
+## Quick start
+
+You need a Mac with Apple silicon, macOS 15 or later, the Xcode Command Line Tools and Blood 0.0.23. Other Blood
+versions may not work. There are no ready-made downloads yet, so you build each tool yourself.
+
+Install Blood:
+
+```sh
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+sh install.sh --version 0.0.23
+export PATH="$HOME/.blood/bin:$PATH"
+```
+
+Build a tool, here [httpie-blood](../../../httpie-blood). Copy its address from the green Code button on its page:
+
+```sh
+git clone <address of httpie-blood> httpie-blood
+cd httpie-blood
+blood pkg fetch
+blood build --release -o httpie-blood
+./httpie-blood --offline example.org name=pen price:=2.5   # prints the request, sends nothing
+```
+
+The build steps differ a little per tool. Each README covers building, use and known limits. To get the apps that are
+linked in `apps/` at once:
+
+```sh
+git clone --recurse-submodules <address of this repository>
+```
+
+## Contribute
+
+Help is welcome, and you don't need to know Blood yet. You can:
+
+- try a tool next to the original and [report any difference](../../issues/new/choose)
+- add one item from a tool's "Missing" list
+- repeat a measurement on your Mac
+- [ask for a tool](../../issues/new/choose), or offer to port one
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and measure. Changes to a tool go to that tool's own
+repository.
+
+## Questions
+
+**Is there an HTTPie alternative written in Blood?**
+Yes, [httpie-blood](../../../httpie-blood). It uses the same request syntax and needs no Python. A small request used 3 MB
+of memory, where HTTPie used 50 MB. Blood's TLS has not been audited, so use HTTPie or curl for passwords and tokens.
+
+**Are these drop-in replacements?**
+Not yet. The goal is an exact copy, and a difference from the original counts as a bug unless the README explains it.
+Each README lists what is missing. zen-browser-blood is the exception: it is a small browser inspired by Zen, not a copy.
+
+**Can I use the Python libraries?**
+Not yet. They are prototypes for one task each and are not published. [The list](libraries/README.md) shows what was
+tested.
+
+**Do the tools run on Linux or Windows?**
+They are only tested on Macs with Apple silicon, and several use macOS features.
+
+**Are the original projects involved?**
+No. MOR is independent, and the original projects do not make or endorse it. Each README credits the original authors.
 
 ## Results
 
-Measured next to the originals on an Apple M4:
+One key result per tested app. Lower is better.
 
 | App | Measured | Original | Blood |
 | --- | --- | --- | --- |
-| usbfluxd-blood | Idle memory | 6.0 MB | 2.2 MB |
-| usbfluxd-blood | CPU for 4,000 device lists | 0.12 to 0.16 s | 0.08 to 0.09 s |
 | httpie-blood | Small request | 0.15 s, 50 MB | under 0.01 s, 3 MB |
-| httpie-blood | 4.8 MB JSON, formatted and coloured | 1.96 s, 175 MB | 0.07 s, 148 MB |
+| git-crypt-blood | Encrypt a 100 MB file | 2.43 s, 19.5 MB | 0.18 s, 12.7 MB |
+| usbfluxd-blood | Idle memory | 6.0 MB | 2.2 MB |
+| zen-browser-blood | Memory with the same five web pages | 1,354 to 1,390 MB | 393 MB |
 
-## Get one app, or all of them
+Zen has many more features, and zen-browser-blood uses the Mac's WebKit instead of Zen's Firefox engine, which explains
+part of the gap.
 
-Open an app above and clone its repository, or get everything with:
-
-```sh
-git clone --recurse-submodules <this repository>
-```
-
-You need a Mac with Apple silicon, the Xcode Command Line Tools and Blood 0.0.23. Other Blood versions may not work. Each
-app's README covers building, use and known limits.
-
-## Contributing
-
-- Changes go through pull requests, in the app's own repository.
-- Show measurements against the original, and say what was not tested.
-- Never commit secrets, `.env` files or personal data.
+[All app results](apps/README.md#results) · [All library results](libraries/README.md#results)
 
 ## License
 

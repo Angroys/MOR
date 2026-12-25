@@ -1,0 +1,49 @@
+name: Request a port
+description: Suggest an open source tool to rebuild in Blood, or offer to port one
+title: "[port] "
+labels: ["port request"]
+body:
+  - type: input
+    id: tool
+    attributes:
+      label: Tool
+      description: Link to its source code.
+      placeholder: https://github.com/owner/tool
+    validations:
+      required: true
+  - type: input
+    id: license
+    attributes:
+      label: License
+      placeholder: MIT
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why this tool?
+      description: What do you use it for? Is it slow to start, or does it use much memory? Add measurements if you have them.
+    validations:
+      required: true
+  - type: textarea
+    id: features
+    attributes:
+      label: Which parts matter most?
+      description: The options, commands or files you use every day.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - I want to port it
+        - I can test it
+        - I only want to suggest it
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the issues and the README, and this tool is not there.
+          required: true
