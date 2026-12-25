@@ -7,3 +7,10 @@ edition.workspace = true
 repository.workspace = true
 
 [dependencies]
+plist = { version = "1", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSButton", "NSCell", "NSControl", "NSImage", "NSMenu", "NSMenuItem", "NSPanel", "NSResponder", "NSRunningApplication", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSText", "NSTextField", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFData", "CFDictionary", "CFError", "CFPreferences", "CFPropertyList", "CFString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSObjCRuntime", "NSString", "NSGeometry", "objc2-core-foundation"] }
