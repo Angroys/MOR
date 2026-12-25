@@ -58,3 +58,39 @@
 	path = libraries/python-docx-blood
 	url = ../python-docx-blood.git
 	branch = main
+[submodule "apps/tldr-blood"]
+	path = apps/tldr-blood
+	url = ../tldr-blood.git
+	branch = main
+[submodule "apps/yamllint-blood"]
+	path = apps/yamllint-blood
+	url = ../yamllint-blood.git
+	branch = main
+[submodule "apps/markdownlint-blood"]
+	path = apps/markdownlint-blood
+	url = ../markdownlint-blood.git
+	branch = main
+[submodule "apps/minbpe-blood"]
+	path = apps/minbpe-blood
+	url = ../minbpe-blood.git
+	branch = main
+[submodule "apps/datasketch-blood"]
+	path = apps/datasketch-blood
+	url = ../datasketch-blood.git
+	branch = main
+[submodule "apps/sacrebleu-blood"]
+	path = apps/sacrebleu-blood
+	url = ../sacrebleu-blood.git
+	branch = main
+[submodule "apps/everos-blood"]
+	path = apps/everos-blood
+	url = ../everos-blood.git
+	branch = main
+[submodule "apps/autoharness-blood"]
+	path = apps/autoharness-blood
+	url = ../autoharness-blood.git
+	branch = main
+[submodule "apps/openevolve-blood"]
+	path = apps/openevolve-blood
+	url = ../openevolve-blood.git
+	branch = main
