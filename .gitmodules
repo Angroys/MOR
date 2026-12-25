@@ -1,0 +1,8 @@
+[submodule "apps/mor-watcher"]
+	path = apps/mor-watcher
+	url = ../mor-watcher.git
+	branch = main
+[submodule "apps/mor-browser"]
+	path = apps/mor-browser
+	url = ../mor-browser.git
+	branch = main

@@ -1,9 +1,0 @@
-[package]
-name = "mor-git-crypt"
-version = "0.1.0"
-description = "Transparent file encryption in git"
-license = "GPL-3.0-or-later"
-edition.workspace = true
-repository.workspace = true
-
-[dependencies]

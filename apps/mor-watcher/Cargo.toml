@@ -1,9 +1,0 @@
-[package]
-name = "mor-watcher"
-version = "0.1.0"
-description = "Reports running AI coding agents to an Agent World status bridge"
-license = "GPL-3.0-or-later"
-edition.workspace = true
-repository.workspace = true
-
-[dependencies]
