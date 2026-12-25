@@ -1,32 +1,34 @@
-# MOR: popular open source tools rebuilt in Blood
+# Mac on Blood
+
+Popular open source tools, rebuilt in Blood.
 
 Many tools we use every day are small programs with a big engine behind them. Sending one web request with HTTPie starts
-Python and takes about 50 MB of memory, although the work itself needs very little. MOR takes tools like that and rebuilds
-them in the [Blood programming language](https://github.com/anomalyco/blood), so that they do the same job with less
-memory and less processor time.
+Python and takes about 50 MB of memory, although the work itself needs very little. Mac on Blood takes tools like that
+and rebuilds them in the [Blood programming language](https://github.com/anomalyco/blood), so that they do the same job
+with less memory and less processor time.
 
 The goal is an exact copy: the same commands, the same output, the same files. If you know the original, you should not
 have to learn anything new. Every tool is measured next to its original, and an app stays only if it is lighter or faster.
 
-> **Experimental.** Blood is pre-alpha and MOR is only days old. Keep the original apps installed, and don't trust MOR
-> with real secrets or fan control yet.
+> **Experimental.** Blood is pre-alpha and Mac on Blood is only days old. Keep the original apps installed, and don't
+> trust Mac on Blood with real secrets or fan control yet.
 
 | Topic | What you find there | Today |
 | --- | --- | --- |
 | [Apps](apps/README.md) | Command line tools and Mac apps | 4 tested and added, 19 being built |
 | [Libraries](libraries/README.md) | Python libraries | 25 prototypes tested, none published yet |
 
-[Why](#why-mor-exists) · [How it works](#how-a-tool-gets-rebuilt) · [Quick start](#quick-start) · [Contribute](#contribute) · [Questions](#questions) · [Results](#results)
+[Why](#why-mac-on-blood-exists) · [How it works](#how-a-tool-gets-rebuilt) · [Quick start](#quick-start) · [Contribute](#contribute) · [Questions](#questions) · [Results](#results)
 
-## Why MOR exists
+## Why Mac on Blood exists
 
 Python and Node make it quick to write a useful tool. The cost comes later, each time the tool runs: the whole language
 has to start first. You notice it in a git hook that runs on every commit, in a script that calls a tool hundreds of
 times, or on a Mac with 8 GB of memory.
 
-Blood compiles to small native programs without a garbage collector. It is also very young, and nobody knows yet how well
-it works for everyday software. MOR tries to find out with real tools and real measurements, and it publishes the cases
-where Blood does not win too.
+Blood compiles to small native programs without a garbage collector. It is also very young, and nobody knows yet how
+well it works for everyday software. Mac on Blood tries to find out with real tools and real measurements, and it
+publishes the cases where Blood does not win too.
 
 ## How a tool gets rebuilt
 
@@ -133,7 +135,8 @@ tested.
 They are only tested on Macs with Apple silicon, and several use macOS features.
 
 **Are the original projects involved?**
-No. MOR is independent, and the original projects do not make or endorse it. Each README credits the original authors.
+No. Mac on Blood is independent, and the original projects do not make or endorse it.
+Each README credits the original authors.
 
 ## Results
 
@@ -153,5 +156,5 @@ part of the gap.
 
 ## License
 
-This repository is under [GPL-3.0](LICENSE). Each app has its own license, which follows the project it is based on. MOR
-is not affiliated with any of the original projects.
+This repository is under [GPL-3.0](LICENSE). Each app has its own license, which follows the project it is based on.
+Mac on Blood is not affiliated with any of the original projects.

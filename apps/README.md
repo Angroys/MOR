@@ -4,7 +4,7 @@ These apps are tested and added. Each one has its own repository with a README t
 limits. They are first versions, for Macs with Apple silicon, and [Blood](https://github.com/anomalyco/blood) itself is
 pre-alpha.
 
-[Back to MOR](../README.md) · [Results](#results) · [Being built](#being-built) · [Ask for an app](../../../issues/new/choose)
+[Back to Mac on Blood](../README.md) · [Results](#results) · [Being built](#being-built) · [Ask for an app](../../../issues/new/choose)
 
 ## Developer tools
 
@@ -105,4 +105,4 @@ These are not published and have no confirmed results yet. An app moves up when 
 - [FanBar](https://github.com/helson-lin/FanBar): temperatures and fan speed in the menu bar
 - dockflow-blood: saves and switches Dock layouts, an original program inspired by the idea of DockFlow
 
-MOR is not affiliated with any of the original projects.
+Mac on Blood is not affiliated with any of the original projects.

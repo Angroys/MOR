@@ -1,7 +1,7 @@
 # Security
 
-MOR is experimental. Blood is pre-alpha, and its cryptography and TLS have not been audited. Don't use MOR to protect real
-secrets.
+Mac on Blood is experimental. Blood is pre-alpha, and its cryptography and TLS have not been audited. Don't use
+Mac on Blood to protect real secrets.
 
 ## Report a problem
 

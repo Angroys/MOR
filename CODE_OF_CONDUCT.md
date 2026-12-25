@@ -1,7 +1,7 @@
 # Code of conduct
 
-MOR follows the [Contributor Covenant 3.0](https://www.contributor-covenant.org/version/3/0/code_of_conduct/). It applies
-in this repository and in the repositories of all MOR tools.
+Mac on Blood follows the [Contributor Covenant 3.0](https://www.contributor-covenant.org/version/3/0/code_of_conduct/).
+It applies in this repository and in the repositories of all Mac on Blood tools.
 
 In short: be kind, assume good intentions, talk about the work and not the person, and accept that people know different
 things. Harassment, insults and publishing private information are not allowed.
