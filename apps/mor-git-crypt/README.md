@@ -38,7 +38,7 @@ Only macOS on Apple silicon has been tested.
 
 ## Tests
 
-`cargo test -p mor-git-crypt` compares against the original, so it needs `git-crypt` on the `PATH` (`MOR_SKIP_INTEROP=1` skips that part). The GPG tests use a stub, not real GnuPG.
+`cargo test -p mor-git-crypt` compares against the original, so it needs `git-crypt` on the `PATH` (`MOR_SKIP_INTEROP=1` skips that part). The automated GPG tests use a stub. Sharing a key and unlocking were also checked by hand with GnuPG 2.5.24, in both directions with the original.
 
 ## Speed
 
