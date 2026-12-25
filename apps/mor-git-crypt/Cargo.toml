@@ -1,9 +1,16 @@
 [package]
 name = "mor-git-crypt"
 version = "0.1.0"
-description = "Transparent file encryption in git"
+description = "Transparent file encryption in git, compatible with git-crypt"
 license = "GPL-3.0-or-later"
 edition.workspace = true
 repository.workspace = true
 
 [dependencies]
+aes = { version = "0.9", features = ["zeroize"] }
+ctr = { version = "0.10", features = ["zeroize"] }
+getrandom = "0.4"
+hmac = { version = "0.13", features = ["zeroize"] }
+rustix = { version = "1", features = ["fs"] }
+sha1 = { version = "0.11", features = ["zeroize"] }
+zeroize = "1.9"
