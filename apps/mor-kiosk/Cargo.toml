@@ -7,3 +7,37 @@ edition.workspace = true
 repository.workspace = true
 
 [dependencies]
+block2 = "0.6.2"
+dispatch2 = { version = "0.3.1", default-features = false, features = ["std", "alloc", "block2", "objc2"] }
+libc = "0.2.192"
+objc2 = "0.6.5"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[dependencies.objc2-foundation]
+version = "0.3.2"
+default-features = false
+features = [
+    "std", "block2", "objc2-core-foundation",
+    "NSArray", "NSDictionary", "NSDistributedNotificationCenter", "NSEnumerator", "NSError", "NSGeometry", "NSNotification",
+    "NSObjCRuntime", "NSProcessInfo", "NSString", "NSThread", "NSURL", "NSURLError", "NSURLRequest", "NSValue",
+]
+
+[dependencies.objc2-app-kit]
+version = "0.3.2"
+default-features = false
+features = [
+    "std", "block2", "objc2-core-foundation",
+    "NSAlert", "NSApplication", "NSButton", "NSColor", "NSControl", "NSGraphics", "NSMenu", "NSMenuItem", "NSOpenPanel",
+    "NSPanel", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSScreen", "NSView", "NSWindow", "NSWorkspace",
+]
+
+[dependencies.objc2-web-kit]
+version = "0.3.2"
+default-features = false
+features = [
+    "std", "block2", "objc2-app-kit", "objc2-core-foundation",
+    "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKOpenPanelParameters",
+    "WKUIDelegate", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration",
+    "WKWindowFeatures",
+]

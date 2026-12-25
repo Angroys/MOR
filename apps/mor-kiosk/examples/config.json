@@ -1,0 +1,8 @@
+{
+  "url": "http://localhost:8080/",
+  "engine": "auto",
+  "display": { "vendor": 1234, "model": 5678, "serials": [1, 2] },
+  "inject_script": "inject.js",
+  "health_script": "health.js",
+  "screen_saver_on_lid_close": false
+}
