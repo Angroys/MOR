@@ -21,11 +21,25 @@ A good tool to port:
 
 ## Where changes go
 
-Each tool has its own repository, linked in [`apps/`](apps). Open pull requests for a tool there. This repository holds
+Each app has its own repository, linked in [`apps/`](apps/README.md). Open pull requests for a tool there. This repository holds
 the overview, the shared documents and the links.
 
 Fork and clone the tool's repository, not MOR. The links in `apps/` are relative, so `--recurse-submodules` fails in a
 fork of MOR unless you forked every tool too.
+
+## Folders and lists
+
+This repository has one folder per topic, and each folder has a README that lists everything in it:
+
+- [`apps/`](apps/README.md): apps, with links to their repositories
+- [`libraries/`](libraries/README.md): Python libraries
+
+To add something, edit the README of its topic. An app belongs in the main list only after it passed its tests and a second
+check. Until then it goes under "Being built", without numbers. If the counts change, update the main README too.
+
+A new topic gets a new folder with a README, and a row in the table at the top of the main README. Create it when there is
+something to list, not before. When a topic page gets too long to read, split it by domain into one page each, and keep
+the topic's README as the short index.
 
 ## Set up
 

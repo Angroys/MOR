@@ -1,49 +1,77 @@
 # MOR: popular open source tools rebuilt in Blood
 
-MOR rebuilds popular open source tools, such as HTTPie, git-crypt and usbfluxd, in the
-[Blood programming language](https://github.com/anomalyco/blood). The goal is the same behavior with less memory and
-processor time. Each tool is a separate program in its own repository, so you can take one without the rest. An app
-stays only if it is lighter or faster than the original.
+Many tools we use every day are small programs with a big engine behind them. Sending one web request with HTTPie starts
+Python and takes about 50 MB of memory, although the work itself needs very little. MOR takes tools like that and rebuilds
+them in the [Blood programming language](https://github.com/anomalyco/blood), so that they do the same job with less
+memory and less processor time.
+
+The goal is an exact copy: the same commands, the same output, the same files. If you know the original, you should not
+have to learn anything new. Every tool is measured next to its original, and an app stays only if it is lighter or faster.
 
 > **Experimental.** Blood is pre-alpha and MOR is only days old. Keep the original apps installed, and don't trust MOR
 > with real secrets or fan control yet.
 
-[Tools](#tools) · [Quick start](#quick-start) · [Contribute](#contribute) · [Questions](#questions) · [Results](#results)
-
-## Tools
-
-You can get these now:
-
-| Tool | What it does | Original | Status |
-| --- | --- | --- | --- |
-| [httpie-blood](../../../httpie-blood) | Command line HTTP client | [HTTPie](https://github.com/httpie/cli) | First version |
-| [git-crypt-blood](../../../git-crypt-blood) | Encrypts chosen files in a git repository | [git-crypt](https://github.com/AGWA/git-crypt) | First version, no security audit |
-| [usbfluxd-blood](../../../usbfluxd-blood) | Shares iOS devices connected to other computers | [usbfluxd](https://github.com/corellium/usbfluxd) | First version, not tried with a real device |
-| [zen-browser-blood](../../../zen-browser-blood) | Browser with vertical tabs, workspaces and split view | Inspired by [Zen](https://github.com/zen-browser/desktop), on WebKit | First version |
-
-These are in progress and not published yet:
-
-| Tool | What it does | Original |
+| Topic | What you find there | Today |
 | --- | --- | --- |
-| yamllint-blood | Checks YAML files | [yamllint](https://github.com/adrienverge/yamllint) |
-| pre-commit-blood | Runs local git hooks | [pre-commit](https://github.com/pre-commit/pre-commit) |
-| commitlint-blood | Checks commit messages | [commitlint](https://github.com/conventional-changelog/commitlint) |
-| git-filter-repo-blood | Rewrites git history | [git-filter-repo](https://github.com/newren/git-filter-repo) |
-| nodemon-blood | Restarts a command when files change | [nodemon](https://github.com/remy/nodemon) |
-| cookiecutter-blood | Creates projects from templates | [Cookiecutter](https://github.com/cookiecutter/cookiecutter) |
-| tldr-blood | Shows short help pages for commands | [tldr Python client](https://github.com/tldr-pages/tldr-python-client) |
-| trash-cli-blood | Moves files to a trash folder | [trash-cli](https://github.com/andreafrancia/trash-cli) |
-| middleclick-blood | Middle click with a three-finger tap | [MiddleClick](https://github.com/artginzburg/MiddleClick) |
-| fanbar-blood | Temperatures and fan speed in the menu bar | [FanBar](https://github.com/helson-lin/FanBar) |
-| dockflow-blood | Saves and switches Dock layouts | Original program, inspired by the idea of DockFlow |
-| vscode-blood | Code editor, just started | [Code - OSS](https://github.com/microsoft/vscode) |
+| [Apps](apps/README.md) | Command line tools and Mac apps | 4 tested and added, 19 being built |
+| [Libraries](libraries/README.md) | Python libraries | 25 prototypes tested, none published yet |
 
-Rebuilds of Python libraries are also in progress. So far they are prototypes that each do a single task. More command
-line and machine learning tools are planned.
-[Ask for a tool](../../issues/new/choose) if yours is not here.
+[Why](#why-mor-exists) · [How it works](#how-a-tool-gets-rebuilt) · [Quick start](#quick-start) · [Contribute](#contribute) · [Questions](#questions) · [Results](#results)
 
-**Tried and dropped:** FullscreenKeeper, because the [original](https://github.com/fratayaydn/fullscreenkeeper) uses less
-memory.
+## Why MOR exists
+
+Python and Node make it quick to write a useful tool. The cost comes later, each time the tool runs: the whole language
+has to start first. You notice it in a git hook that runs on every commit, in a script that calls a tool hundreds of
+times, or on a Mac with 8 GB of memory.
+
+Blood compiles to small native programs without a garbage collector. It is also very young, and nobody knows yet how well
+it works for everyday software. MOR tries to find out with real tools and real measurements, and it publishes the cases
+where Blood does not win too.
+
+## How a tool gets rebuilt
+
+1. **Choose.** The original is open source, its license allows a port, and people use it.
+2. **Study.** One version of the original is the reference. Its behavior decides what is right.
+3. **Rebuild.** The port is written in Blood only, with the original's license and credits.
+4. **Compare.** Both programs get the same input, and their output, messages and exit codes are compared. The cases that
+   can be automated become tests.
+5. **Measure.** Both run on the same Mac with the same work. Time and memory are written down, good or bad.
+6. **Check again.** The results are repeated in a second, separate check before the tool joins the list.
+
+**When is a tool added?** When its tests pass, it was compared with the original, its results held up in the second check,
+and its README says what is missing. It must be lighter or faster than the original. "Added" does not mean complete: every
+tool here is still a first version.
+
+One app did not make it. FullscreenKeeper was dropped, because the
+[original](https://github.com/fratayaydn/fullscreenkeeper) uses less memory.
+
+## What works so far
+
+- **[httpie-blood](../../../httpie-blood)** sends a small request in under 0.01 s with 3 MB of memory. HTTPie took 0.15 s
+  and 50 MB. On 154 test command lines, 146 gave the same output, messages and exit code.
+- **[git-crypt-blood](../../../git-crypt-blood)** encrypts a 100 MB file in 0.18 s, where git-crypt took 2.43 s. A
+  repository made with either tool opens with the other.
+- **[usbfluxd-blood](../../../usbfluxd-blood)** waits in the background with 2.2 MB of memory instead of 6.0 MB.
+- **[zen-browser-blood](../../../zen-browser-blood)** is a small browser inspired by Zen, on the Mac's own WebKit. It is
+  not a copy of Zen and does much less.
+- **Python libraries:** 24 of 25 prototypes were faster than the original at the one task they do, and 1 was slower.
+
+## How the repositories fit together
+
+Each app is a separate program in its own repository, so you can take one without the rest. This repository connects them:
+
+- one folder per topic, with a README that lists everything in it: [`apps/`](apps/README.md) and
+  [`libraries/`](libraries/README.md)
+- links to the app repositories, as git submodules in `apps/`
+- the shared [contributing guide](CONTRIBUTING.md), [security policy](SECURITY.md) and
+  [code of conduct](CODE_OF_CONDUCT.md)
+
+## Where it is going
+
+- Finish and check the apps that are being built.
+- Turn the library prototypes into exact copies that can be installed.
+- Offer ready-made downloads, so that you don't need to install Blood first.
+- Add more command line tools, machine learning tools and libraries. [Tell us which](../../issues/new/choose).
 
 ## Quick start
 
@@ -68,8 +96,8 @@ blood build --release -o httpie-blood
 ./httpie-blood --offline example.org name=pen price:=2.5   # prints the request, sends nothing
 ```
 
-The build steps differ a little per tool. Each README covers building, use and known limits. To get the tools linked in
-[`apps/`](apps) at once:
+The build steps differ a little per tool. Each README covers building, use and known limits. To get the apps that are
+linked in `apps/` at once:
 
 ```sh
 git clone --recurse-submodules <address of this repository>
@@ -90,19 +118,18 @@ repository.
 ## Questions
 
 **Is there an HTTPie alternative written in Blood?**
-Yes, [httpie-blood](../../../httpie-blood). It uses the same request syntax and needs no Python. For a
-small request it used 3.1 MB of memory, where HTTPie used 52 MB. Blood's TLS has not been audited, so use HTTPie or curl
-for passwords and tokens.
+Yes, [httpie-blood](../../../httpie-blood). It uses the same request syntax and needs no Python. A small request used 3 MB
+of memory, where HTTPie used 50 MB. Blood's TLS has not been audited, so use HTTPie or curl for passwords and tokens.
 
 **Are these drop-in replacements?**
 Not yet. The goal is an exact copy, and a difference from the original counts as a bug unless the README explains it.
 Each README lists what is missing. zen-browser-blood is the exception: it is a small browser inspired by Zen, not a copy.
 
-**Why Blood?**
-It compiles to native programs without a garbage collector, so a small tool does not have to start Python or Node first.
-It is also a young language, and real tools are a good way to find its problems.
+**Can I use the Python libraries?**
+Not yet. They are prototypes for one task each and are not published. [The list](libraries/README.md) shows what was
+tested.
 
-**Do they run on Linux or Windows?**
+**Do the tools run on Linux or Windows?**
 They are only tested on Macs with Apple silicon, and several use macOS features.
 
 **Are the original projects involved?**
@@ -110,43 +137,19 @@ No. MOR is independent, and the original projects do not make or endorse it. Eac
 
 ## Results
 
-Every app next to its original. Lower is better. All values were measured on Apple silicon Macs, often while the machine
-was busy, so treat times as approximate. Memory is the peak unless the row says otherwise.
+One key result per tested app. Lower is better.
 
 | App | Measured | Original | Blood |
 | --- | --- | --- | --- |
-| httpie-blood | Small GET, formatted and coloured | 0.36 s, 52 MB | 0.008 s, 3.1 MB |
-| httpie-blood | 4 MB JSON, formatted and coloured | 7.6 s, 177 MB | 0.16 s, 97 MB |
+| httpie-blood | Small request | 0.15 s, 50 MB | under 0.01 s, 3 MB |
 | git-crypt-blood | Encrypt a 100 MB file | 2.43 s, 19.5 MB | 0.18 s, 12.7 MB |
-| git-crypt-blood | Decrypt a 100 MB file | 2.34 s, 3.9 MB | 0.22 s, 3.2 MB |
 | usbfluxd-blood | Idle memory | 6.0 MB | 2.2 MB |
-| usbfluxd-blood | CPU time for 4,000 device lists | 0.12 to 0.16 s | 0.08 to 0.09 s |
-| zen-browser-blood | Memory with the same five web pages, all processes | 1,354 to 1,390 MB (Zen 1.27b) | 393 MB |
-| yamllint-blood | One small file | 123 ms, 27 MB | 6 ms, 3 MB |
-| yamllint-blood | One 1.9 MB file | 6 to 10 s, 138 to 147 MB | 0.1 s, 85 MB |
-| pre-commit-blood | All files, 1,000 files, three hooks | 0.62 s, 42 MB | 0.14 s, 5 MB |
-| commitlint-blood | One message | 330 ms, 76 MB | 5 ms, 2.8 MB |
-| commitlint-blood | 2,000 commits | 520 ms, 209 MB | 86 ms, 6.9 MB |
-| git-filter-repo-blood | Keep one folder, 8,000 commits, without repacking | 1.42 s, 46 MB | 0.95 s, 7 MB |
-| nodemon-blood | Start until the command prints | 153 ms | 19 ms |
-| nodemon-blood | Idle memory, small folder | 55 MB | 6.3 MB |
-| cookiecutter-blood | Small template | 0.31 s, 48.2 MB | under 0.01 s, 2.7 MB |
-| cookiecutter-blood | 300 files, 20-step loop in each | 1.93 s, 51.4 MB | 0.05 s, 2.8 MB |
-| tldr-blood | Show a page | 52 ms, 28 MiB | 3 ms, 2.5 MiB |
-| trash-cli-blood | Put 2,000 files in the trash | 4.2 s | 2.6 s |
-| trash-cli-blood | Memory | 25 to 27 MB | 2 to 3 MB |
-| middleclick-blood | Memory | Not measured yet | Not measured yet |
-| fanbar-blood | Memory | Not measured yet | Not measured yet |
-| dockflow-blood | Memory | No original to compare | Not measured yet |
-| vscode-blood | Memory | Not measured yet | Not measured yet |
+| zen-browser-blood | Memory with the same five web pages | 1,354 to 1,390 MB | 393 MB |
 
-The browser result is not a comparison of equal programs. Zen has many more features, and zen-browser-blood uses the
-Mac's WebKit instead of Zen's Firefox engine, which explains part of the gap. Both ran without a window on an Apple M2
-Mac with 8 GB.
+Zen has many more features, and zen-browser-blood uses the Mac's WebKit instead of Zen's Firefox engine, which explains
+part of the gap.
 
-Blood does not win everywhere. A repeated page update in tldr-blood is slower (0.79 s against 0.68 s), and pre-commit-blood
-needs as much memory as pre-commit (176 MB) to set aside 1,280,000 changed lines. For git-filter-repo-blood the memory is
-that of the program itself, without git. The app READMEs have the versions, methods and more results.
+[All app results](apps/README.md#results) · [All library results](libraries/README.md#results)
 
 ## License
 

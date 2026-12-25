@@ -1,16 +1,12 @@
-[submodule "apps/mor-watcher"]
-	path = apps/mor-watcher
-	url = ../mor-watcher.git
+[submodule "apps/zen-browser-blood"]
+	path = apps/zen-browser-blood
+	url = ../zen-browser-blood.git
 	branch = main
-[submodule "apps/mor-browser"]
-	path = apps/mor-browser
-	url = ../mor-browser.git
+[submodule "apps/usbfluxd-blood"]
+	path = apps/usbfluxd-blood
+	url = ../usbfluxd-blood.git
 	branch = main
-[submodule "apps/mor-usbfluxd"]
-	path = apps/mor-usbfluxd
-	url = ../mor-usbfluxd.git
-	branch = main
-[submodule "apps/mor-http"]
-	path = apps/mor-http
-	url = ../mor-http.git
+[submodule "apps/httpie-blood"]
+	path = apps/httpie-blood
+	url = ../httpie-blood.git
 	branch = main
