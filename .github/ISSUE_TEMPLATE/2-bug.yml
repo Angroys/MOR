@@ -1,5 +1,5 @@
 name: Report a bug or a difference
-description: A MOR tool fails, or does not behave like the original
+description: A Mac on Blood tool fails, or does not behave like the original
 title: "[bug] "
 labels: ["bug"]
 body:
@@ -26,7 +26,7 @@ body:
   - type: textarea
     id: actual
     attributes:
-      label: What the MOR tool does
+      label: What the Mac on Blood tool does
       description: Output and exit code.
       render: text
     validations:

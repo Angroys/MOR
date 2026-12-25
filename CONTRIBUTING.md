@@ -1,4 +1,4 @@
-# Contributing to MOR
+# Contributing to Mac on Blood
 
 Thank you for helping. Small changes are welcome, and so are test reports without any code.
 
@@ -24,8 +24,8 @@ A good tool to port:
 Each app has its own repository, linked in [`apps/`](apps/README.md). Open pull requests for a tool there. This repository holds
 the overview, the shared documents and the links.
 
-Fork and clone the tool's repository, not MOR. The links in `apps/` are relative, so `--recurse-submodules` fails in a
-fork of MOR unless you forked every tool too.
+Fork and clone the tool's repository, not Mac on Blood. The links in `apps/` are relative, so `--recurse-submodules`
+fails in a fork of Mac on Blood unless you forked every tool too.
 
 ## Folders and lists
 

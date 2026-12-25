@@ -6,7 +6,7 @@ popular libraries. In 24 the Blood version was faster than the original, and in 
 > **These are prototypes, not replacements.** Each one does a single task of the original library. None is published yet,
 > so you can't install them. They are now being turned into exact copies, and the numbers will change on the way.
 
-[Back to MOR](../README.md) · [Results](#results) · [How it was measured](#how-it-was-measured) · [Ask for a library](../../../issues/new/choose)
+[Back to Mac on Blood](../README.md) · [Results](#results) · [How it was measured](#how-it-was-measured) · [Ask for a library](../../../issues/new/choose)
 
 ## Results
 
@@ -77,4 +77,4 @@ uses the more careful figure when two checks disagreed. A result says nothing ab
 "Python" is the original library as you install it. Some of them, such as umap-learn, chardet, TheFuzz and JiWER, already
 use compiled code.
 
-MOR is not affiliated with any of the original projects.
+Mac on Blood is not affiliated with any of the original projects.
