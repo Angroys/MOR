@@ -1,0 +1,312 @@
+/// Rails-style word inflection, after the Python library inflection. ASCII text only.
+namespace mor_inflection
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+priv fn lower(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+priv fn upper(b: u8) -> u8 { if b >= 'a' && b <= 'z' { b - 32 } else { b } }
+priv fn is_lower(b: u8) -> bool { b >= 'a' && b <= 'z' }
+priv fn is_upper(b: u8) -> bool { b >= 'A' && b <= 'Z' }
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+priv fn is_letter(b: u8) -> bool { is_lower(lower(b)) }
+priv fn is_word(b: u8) -> bool { is_letter(b) || is_digit(b) || b == '_' }
+
+priv fn is_vowel_or_y(b: u8) -> bool { let c = lower(b); c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' || c == 'y' }
+
+/// Ends with `tail`, which is in lower case, in any case.
+priv fn ends(word: [u8], tail: str) -> bool {
+    let t: [u8] = tail
+    if word.len() < t.len() { return false }
+    let from = word.len() - t.len()
+    for i in 0..t.len() { if lower(word[from + i]) != t[i] { return false } }
+    true
+}
+
+priv fn ends_any(word: [u8], tails: [str]) -> bool {
+    for t in tails { if ends(word, t) { return true } }
+    false
+}
+
+priv fn is(word: [u8], text: str) -> bool { word.len() == text.len() && ends(word, text) }
+
+/// The word without its last `cut` letters, and `tail` instead.
+priv fn swap(word: [u8], cut: u64, tail: str) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(word.len() + 8)
+    out.push_bytes(word[..word.len() - cut])
+    out.push_bytes(tail)
+    out
+}
+
+priv const IRREGULAR: [(str, str); 11] = [
+    ("foot", "feet"), ("mongoose", "mongooses"), ("goose", "geese"), ("zombie", "zombies"), ("cow", "kine"),
+    ("move", "moves"), ("sex", "sexes"), ("child", "children"), ("human", "humans"), ("man", "men"),
+    ("person", "people"),
+]
+priv const UNCOUNTABLE: [str; 11] = [
+    "equipment", "fish", "information", "jeans", "money", "pasta", "rice", "series", "sheep", "species", "diabetes",
+]
+
+/// Replaces the ending `from` by `to`. The first letter keeps its case and the rest is in lower case.
+priv fn swap_irregular(word: [u8], from: str, to: str) -> Vec<u8> {
+    let start = word.len() - from.len()
+    let out = swap(word, from.len(), to)
+    if is_upper(word[start]) { out[start] = upper(out[start]) }
+    out
+}
+
+/// A letter that is not a vowel, or "qu", before the last `skip` letters.
+priv fn consonant_before(word: [u8], skip: u64) -> bool {
+    if word.len() <= skip { return false }
+    let head = word[..word.len() - skip]
+    !is_vowel_or_y(head[head.len() - 1]) || ends(head, "qu")
+}
+
+/// "gas", alone or after an underscore.
+priv fn ends_gas(word: [u8]) -> bool { is(word, "gas") || ends(word, "_gas") }
+
+fn pluralize(word: [u8]) -> Vec<u8> {
+    if word.len() == 0 { return [] }
+    for u in UNCOUNTABLE { if is(word, u) { return word.to_vec() } }
+    for (one, many) in IRREGULAR {
+        if ends(word, many) { return swap_irregular(word, many, many) }
+        if ends(word, one) { return swap_irregular(word, one, many) }
+    }
+    if ends(word, "quiz") { return swap(word, 0, "zes") }
+    if is(word, "oxen") { return word.to_vec() }
+    if is(word, "ox") { return swap(word, 0, "en") }
+    if ends_any(word, ["mice", "lice"]) { return swap(word, 3, "ice") }
+    if ends_any(word, ["mouse", "louse"]) { return swap(word, 4, "ice") }
+    if ends(word, "passerby") { return swap(word, 2, "sby") }
+    if ends(word, "passersby") { return swap(word, 3, "sby") }
+    if ends_any(word, ["matrix", "matrex", "vertix", "vertex", "indix", "index"]) { return swap(word, 2, "ices") }
+    if ends_any(word, ["x", "ch", "ss", "sh"]) { return swap(word, 0, "es") }
+    if ends(word, "y") && consonant_before(word, 1) { return swap(word, 1, "ies") }
+    if ends(word, "hive") { return swap(word, 0, "s") }
+    if ends_any(word, ["lf", "rf"]) { return swap(word, 1, "ves") }
+    if ends(word, "fe") && word.len() > 2 && !ends(word, "ffe") { return swap(word, 2, "ves") }
+    if ends(word, "sis") { return swap(word, 3, "ses") }
+    if ends_any(word, ["ta", "ia"]) { return swap(word, 1, "a") }
+    if ends_any(word, ["tum", "ium"]) { return swap(word, 2, "a") }
+    if ends_any(word, ["buffalo", "potato", "tomato"]) { return swap(word, 1, "oes") }
+    if ends(word, "bus") { return swap(word, 1, "ses") }
+    if ends_any(word, ["alias", "status", "bias", "atlas"]) || ends_gas(word) { return swap(word, 0, "es") }
+    if ends_any(word, ["octopi", "viri"]) { return swap(word, 1, "i") }
+    if ends_any(word, ["octopus", "virus"]) { return swap(word, 2, "i") }
+    if is(word, "axis") || is(word, "testis") { return swap(word, 2, "es") }
+    if ends(word, "s") { return swap(word, 1, "s") }
+    swap(word, 0, "s")
+}
+
+/// The word if it ends with `stem` and "sis" or "ses", with "sis". Only the first letter of `stem` keeps its case.
+priv fn to_sis(word: [u8], stem: str) -> Option<Vec<u8>> {
+    if word.len() < stem.len() + 3 { return .None }
+    let head = word[..word.len() - 3]
+    if !ends(head, stem) || !ends_any(word, ["sis", "ses"]) { return .None }
+    let out = swap_irregular(head, stem, stem)
+    out.push_bytes("sis")
+    .Some(out)
+}
+
+fn singularize(word: [u8]) -> Vec<u8> {
+    for u in UNCOUNTABLE {
+        if ends(word, u) && (word.len() == u.len() || !is_word(word[word.len() - u.len() - 1])) { return word.to_vec() }
+    }
+    for (one, many) in IRREGULAR { if ends(word, many) { return swap_irregular(word, many, one) } }
+    if ends(word, "databases") { return swap(word, 1, "") }
+    if ends(word, "quizzes") { return swap(word, 3, "") }
+    if ends(word, "matrices") { return swap(word, 4, "ix") }
+    if ends_any(word, ["vertices", "indices"]) { return swap(word, 4, "ex") }
+    if ends(word, "passersby") { return swap(word, 3, "by") }
+    if word.len() >= 4 && is(word[..4], "oxen") {
+        let out = word[..2].to_vec()
+        out.push_bytes(word[4..])
+        return out
+    }
+    if ends_any(word, ["alias", "status", "bias", "atlas"]) || ends_gas(word) { return word.to_vec() }
+    if ends_any(word, ["aliases", "statuses", "biases", "atlases"]) || is(word, "gases") || ends(word, "_gases") {
+        return swap(word, 2, "")
+    }
+    if ends_any(word, ["octopus", "virus"]) { return swap(word, 2, "us") }
+    if ends_any(word, ["octopi", "viri"]) { return swap(word, 1, "us") }
+    if is(word, "axis") || is(word, "axes") { return swap(word, 3, "xis") }
+    if ends_any(word, ["crisis", "crises", "testis", "testes"]) { return swap(word, 2, "is") }
+    if ends(word, "shoes") { return swap(word, 1, "") }
+    if ends(word, "oes") { return swap(word, 2, "") }
+    if ends(word, "bus") { return word.to_vec() }
+    if ends(word, "buses") { return swap(word, 2, "") }
+    if ends_any(word, ["mice", "lice"]) { return swap(word, 3, "ouse") }
+    if ends_any(word, ["xes", "ches", "sses", "shes"]) { return swap(word, 2, "") }
+    if ends(word, "movies") { return swap(word, 5, "ovie") }
+    if ends(word, "series") { return swap(word, 5, "eries") }
+    if ends(word, "ies") && consonant_before(word, 3) { return swap(word, 3, "y") }
+    if ends(word, "reserves") { return swap(word, 1, "") }
+    if ends_any(word, ["lves", "rves"]) { return swap(word, 3, "f") }
+    if ends_any(word, ["tives", "hives"]) { return swap(word, 1, "") }
+    if ends(word, "ves") && word.len() > 3 && !ends(word, "fves") { return swap(word, 3, "fe") }
+    for stem in ["the", "synop", "progno", "parenthe", "diagno", "ba", "analy"] {
+        if to_sis(word, stem) is .Some(out) { return out.clone() }
+    }
+    if ends_any(word, ["ta", "ia"]) { return swap(word, 1, "um") }
+    if ends(word, "news") { return swap(word, 3, "ews") }
+    if ends(word, "ss") { return word.to_vec() }
+    if ends(word, "s") { return swap(word, 1, "") }
+    word.to_vec()
+}
+
+fn underscore(word: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(word.len() + 8)
+    let n = word.len()
+    for i in 0..n {
+        let c = word[i]
+        out.push(if c == '-' { '_' } else { lower(c) })
+        if i + 1 < n && is_upper(word[i + 1]) {
+            if is_lower(c) || is_digit(c) || (is_upper(c) && i + 2 < n && is_lower(word[i + 2])) { out.push('_') }
+        }
+    }
+    out
+}
+
+fn camelize(word: [u8], first_upper: bool) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(word.len())
+    let at = 0u64
+    if word.len() > 0 { out.push(upper(word[0])); at = 1 }
+    while at < word.len() {
+        if word[at] == '_' && at + 1 < word.len() { out.push(upper(word[at + 1])); at += 2 } else {
+            out.push(word[at])
+            at += 1
+        }
+    }
+    if !first_upper && word.len() > 0 { out[0] = lower(word[0]) }
+    out
+}
+
+fn humanize(text: [u8]) -> Vec<u8> {
+    let n = text.len()
+    if n >= 3 && text[n - 3..] == b"_id" { n -= 3 }
+    let out: Vec<u8> = Vec.with_capacity<u8>(n)
+    for c in text[..n] { out.push(if c == '_' { ' ' } else { lower(c) }) }
+    if n > 0 { out[0] = upper(out[0]) }
+    out
+}
+
+/// Puts the ending of numbers such as "2ND" in lower case.
+priv fn lower_ordinals(mut text: Vec<u8>) {
+    let n = text.len()
+    let i = 0u64
+    while i < n {
+        if !is_digit(text[i]) { i += 1; continue }
+        while i < n && is_digit(text[i]) { i += 1 }
+        if i + 1 >= n { continue }
+        let (a, b) = (lower(text[i]), lower(text[i + 1]))
+        let known = (a == 's' && b == 't') || (a == 'n' && b == 'd') || (a == 'r' && b == 'd') || (a == 't' && b == 'h')
+        if !known { continue }
+        let end = i + 2
+        let closed = end == n || !is_letter(text[end]) && !is_digit(text[end]) ||
+            (end + 1 < n && is_upper(text[end]) && is_lower(text[end + 1]))
+        if closed { text[i] = a; text[i + 1] = b }
+    }
+}
+
+fn titleize(word: [u8]) -> Vec<u8> {
+    let first = word.to_vec()
+    lower_ordinals(mut first)
+    let text = humanize(underscore(first))
+    // Python's `str.title`.
+    let cased = false
+    for c in mut text {
+        c = if cased { lower(c) } else { upper(c) }
+        cased = is_letter(c)
+    }
+    // An apostrophe after a word puts the next letter in lower case: "Don't".
+    let i = 0u64
+    while i < text.len() {
+        let before = i > 0 && is_word(text[i - 1])
+        if text[i] == '\'' && before && i + 1 < text.len() && is_word(text[i + 1]) {
+            text[i + 1] = lower(text[i + 1])
+            i += 2
+            continue
+        }
+        if !before && is_word(text[i]) { text[i] = upper(text[i]) }
+        i += 1
+    }
+    lower_ordinals(mut text)
+    text
+}
+
+/// `separator` is one ASCII character, or 0 for none. The text is already without accents.
+fn parameterize(text: [u8], separator: u8) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(text.len())
+    let gap = false
+    for c in text {
+        let keep = is_letter(c) || is_digit(c) || c == '-' || c == '_'
+        let next = if keep { lower(c) } else { separator }
+        let skip = if separator == 0 { !keep } else { next == separator && (gap || out.len() == 0) }
+        gap = next == separator
+        if !skip { out.push(next) }
+    }
+    if separator != 0 && out.len() > 0 && out[out.len() - 1] == separator { out.truncate(out.len() - 1) }
+    out
+}
+
+/// "st", "nd", "rd" or "th" for the digits of a number.
+fn ordinal(digits: [u8]) -> str {
+    let n = digits.len()
+    let last = digits[n - 1]
+    if n > 1 && digits[n - 2] == '1' && last >= '1' && last <= '3' { return "th" }
+    match last { '1' => "st", '2' => "nd", '3' => "rd", _ => "th" }
+}
+
+@export("inflection_run")
+pub fn export_run(text: [u8], what: u32, mut out: [u8]) -> i64 {
+    let done = match what {
+        0 => pluralize(text)
+        1 => singularize(text)
+        2 => underscore(text)
+        3 => camelize(text, true)
+        4 => camelize(text, false)
+        5 => humanize(text)
+        6 => titleize(text)
+        7 => pluralize(underscore(text))
+        _ => { let all = text.to_vec(); if text.len() > 0 { all.push_bytes(ordinal(text)) }; all }
+    }
+    copy_out(done, mut out)
+}
+
+@export("inflection_parameterize")
+pub fn export_parameterize(text: [u8], separator: u32, mut out: [u8]) -> i64 {
+    copy_out(parameterize(text, separator.to_u8()), mut out)
+}
+
+test "plural and back" {
+    for (one, many) in [("post", "posts"), ("octopus", "octopi"), ("Person", "People"), ("CamelOctopus", "CamelOctopi"),
+        ("sheep", "sheep"), ("quiz", "quizzes"), ("category", "categories"), ("wife", "wives"), ("analysis", "analyses"),
+        ("woman", "women"), ("matrix", "matrices"), ("cow", "kine")] {
+        assert pluralize(one) == std.bytes.of_str(many)
+        assert singularize(many) == std.bytes.of_str(one)
+    }
+}
+
+test "names" {
+    assert underscore("HTMLTidyGenerator") == b"html_tidy_generator"
+    assert underscore("Device2Type-x") == b"device2_type_x"
+    assert camelize("device_type", true) == b"DeviceType"
+    assert camelize("device_type", false) == b"deviceType"
+    assert humanize("employee_salary_id") == b"Employee salary"
+}
+
+test "titles and slugs" {
+    assert titleize("man from the boondocks") == b"Man From The Boondocks"
+    assert titleize("x-men: the last stand") == b"X Men: The Last Stand"
+    assert titleize("don't stop_2ND part") == b"Don't Stop 2nd Part"
+    assert parameterize("Donald E. Knuth", '-') == b"donald-e-knuth"
+    assert parameterize("--a  b!", 0) == b"--ab"
+}
+
+test "empty text" {
+    assert pluralize("").len() == 0
+    assert singularize("").len() == 0
+    assert camelize("", false).len() == 0
+}

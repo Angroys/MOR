@@ -1,0 +1,199 @@
+/// The Madgwick orientation filter, after the Python library ahrs.
+namespace mor_ahrs
+
+@derive(Copy, Eq) priv struct Q { w: f64, x: f64, y: f64, z: f64 }
+@derive(Copy) priv struct V { x: f64, y: f64, z: f64 }
+
+@inline priv fn at(d: [f64], i: u64) -> V { V { x: d[3 * i], y: d[3 * i + 1], z: d[3 * i + 2] } }
+@inline priv fn length(v: V) -> f64 { (v.x * v.x + v.y * v.y + v.z * v.z).sqrt() }
+@inline priv fn over(v: V, k: f64) -> V { V { x: v.x / k, y: v.y / k, z: v.z / k } }
+@inline priv fn size(q: Q) -> f64 { (q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z).sqrt() }
+@inline priv fn unit(q: Q) -> Q {
+    let n = size(q)
+    Q { w: q.w / n, x: q.x / n, y: q.y / n, z: q.z / n }
+}
+@inline priv fn product(a: Q, b: Q) -> Q {
+    Q {
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+    }
+}
+priv fn cross(a: V, b: V) -> V { V { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x } }
+
+/// The step along the gyroscope, minus the correction `g` if there is one.
+@inline priv fn advance(q: Q, gyr: V, g: Q, corrected: bool, gain: f64, dt: f64) -> Q {
+    let d = product(q, Q { w: 0.0, x: gyr.x, y: gyr.y, z: gyr.z })
+    let c = Q { w: 0.0, x: 0.0, y: 0.0, z: 0.0 }
+    if corrected {
+        let u = unit(g)
+        c = Q { w: gain * u.w, x: gain * u.x, y: gain * u.y, z: gain * u.z }
+    }
+    unit(Q {
+        w: q.w + (0.5 * d.w - c.w) * dt
+        x: q.x + (0.5 * d.x - c.x) * dt
+        y: q.y + (0.5 * d.y - c.y) * dt
+        z: q.z + (0.5 * d.z - c.z) * dt
+    })
+}
+
+fn update_imu(start: Q, gyr: V, acc: V, gain: f64, dt: f64) -> Q {
+    let q = unit(start)
+    if length(gyr) == 0.0 { return q }
+    let n = length(acc)
+    let g = Q { w: 0.0, x: 0.0, y: 0.0, z: 0.0 }
+    let corrected = false
+    if n > 0.0 {
+        let a = over(acc, n)
+        let p = unit(q)
+        let f1 = 2.0 * (p.x * p.z - p.w * p.y) - a.x
+        let f2 = 2.0 * (p.w * p.x + p.y * p.z) - a.y
+        let f3 = 2.0 * (0.5 - p.x * p.x - p.y * p.y) - a.z
+        if (f1 * f1 + f2 * f2 + f3 * f3).sqrt() > 0.0 {
+            corrected = true
+            g = Q {
+                w: -2.0 * p.y * f1 + 2.0 * p.x * f2
+                x: 2.0 * p.z * f1 + 2.0 * p.w * f2 - 4.0 * p.x * f3
+                y: -2.0 * p.w * f1 + 2.0 * p.z * f2 - 4.0 * p.y * f3
+                z: 2.0 * p.x * f1 + 2.0 * p.y * f2
+            }
+        }
+    }
+    advance(q, gyr, g, corrected, gain, dt)
+}
+
+/// `idle` is the time step of the filter, which the original uses without a magnetic field, whatever `dt` says.
+fn update_marg(start: Q, gyr: V, acc: V, mag: V, gain: f64, dt: f64, idle: f64) -> Q {
+    let q = unit(start)
+    if length(gyr) == 0.0 { return q }
+    if length(mag) == 0.0 { return update_imu(q, gyr, acc, gain, idle) }
+    let n = length(acc)
+    let g = Q { w: 0.0, x: 0.0, y: 0.0, z: 0.0 }
+    let corrected = false
+    if n > 0.0 {
+        let a = over(acc, n)
+        let m = over(mag, length(mag))
+        let back = Q { w: q.w, x: -q.x, y: -q.y, z: -q.z }
+        let h = product(q, product(unit(Q { w: 0.0, x: m.x, y: m.y, z: m.z }), back))
+        let bx = (h.x * h.x + h.y * h.y).sqrt()
+        let bz = h.z
+        let p = unit(q)
+        let f1 = 2.0 * (p.x * p.z - p.w * p.y) - a.x
+        let f2 = 2.0 * (p.w * p.x + p.y * p.z) - a.y
+        let f3 = 2.0 * (0.5 - p.x * p.x - p.y * p.y) - a.z
+        let f4 = 2.0 * bx * (0.5 - p.y * p.y - p.z * p.z) + 2.0 * bz * (p.x * p.z - p.w * p.y) - m.x
+        let f5 = 2.0 * bx * (p.x * p.y - p.w * p.z) + 2.0 * bz * (p.w * p.x + p.y * p.z) - m.y
+        let f6 = 2.0 * bx * (p.w * p.y + p.x * p.z) + 2.0 * bz * (0.5 - p.x * p.x - p.y * p.y) - m.z
+        if (f1 * f1 + f2 * f2 + f3 * f3 + f4 * f4 + f5 * f5 + f6 * f6).sqrt() > 0.0 {
+            corrected = true
+            let gw = -2.0 * p.y * f1 + 2.0 * p.x * f2 - 2.0 * bz * p.y * f4
+            let gx = 2.0 * p.z * f1 + 2.0 * p.w * f2 - 4.0 * p.x * f3 + 2.0 * bz * p.z * f4
+            let gy = -2.0 * p.w * f1 + 2.0 * p.z * f2 - 4.0 * p.y * f3 + (-4.0 * bx * p.y - 2.0 * bz * p.w) * f4
+            let gz = 2.0 * p.x * f1 + 2.0 * p.y * f2 + (-4.0 * bx * p.z + 2.0 * bz * p.x) * f4
+            gw += (-2.0 * bx * p.z + 2.0 * bz * p.x) * f5 + 2.0 * bx * p.y * f6
+            gx += (2.0 * bx * p.y + 2.0 * bz * p.w) * f5 + (2.0 * bx * p.z - 4.0 * bz * p.x) * f6
+            gy += (2.0 * bx * p.x + 2.0 * bz * p.z) * f5 + (2.0 * bx * p.w - 4.0 * bz * p.y) * f6
+            gz += (-2.0 * bx * p.w + 2.0 * bz * p.y) * f5 + 2.0 * bx * p.x * f6
+            g = Q { w: gw, x: gx, y: gy, z: gz }
+        }
+    }
+    advance(q, gyr, g, corrected, gain, dt)
+}
+
+/// The tilt from gravity alone.
+fn from_gravity(acc: V) -> Q {
+    let n = length(acc)
+    if !(n > 0.0) { return Q { w: 1.0, x: 0.0, y: 0.0, z: 0.0 } }
+    let a = over(acc, n)
+    let ex = a.y.atan2(a.z) / 2.0
+    let ey = (-a.x).atan2((a.y * a.y + a.z * a.z).sqrt()) / 2.0
+    unit(Q { w: ex.cos() * ey.cos(), x: ex.sin() * ey.cos(), y: ex.cos() * ey.sin(), z: -ex.sin() * ey.sin() })
+}
+
+priv fn part(trace: f64) -> f64 {
+    let c = if trace < -1.0 { -1.0 } else if trace > 3.0 { 3.0 } else { trace }
+    0.5 * (c + 1.0).sqrt()
+}
+priv fn sign(x: f64) -> f64 { if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { x } }
+
+/// The orientation from gravity and the magnetic field.
+fn from_compass(acc: V, mag: V) -> Q {
+    let m = over(mag, length(mag))
+    let z = over(acc, length(acc))
+    let y = cross(z, m)
+    let x = cross(y, z)
+    x = over(x, length(x))
+    y = over(y, length(y))
+    let q = Q {
+        w: part(x.x + y.y + z.z)
+        x: sign(z.y - y.z) * part(x.x - y.y - z.z)
+        y: sign(x.z - z.x) * part(y.y - z.z - x.x)
+        z: sign(y.x - x.y) * part(z.z - x.x - y.y)
+    }
+    if q.w == 0.0 && q.x == 0.0 && q.y == 0.0 && q.z == 0.0 { q.w = 1.0 }
+    unit(q)
+}
+
+priv fn put(mut out: [f64], i: u64, q: Q) {
+    out[4 * i] = q.w
+    out[4 * i + 1] = q.x
+    out[4 * i + 2] = q.y
+    out[4 * i + 3] = q.z
+}
+priv fn quaternion(s: [f64]) -> Q { Q { w: s[0], x: s[1], y: s[2], z: s[3] } }
+
+/// `mag` and `first` may be empty. One quaternion per sample goes to `out`.
+fn run(gyr: [f64], acc: [f64], mag: [f64], first: [f64], gain: f64, dt: f64, mut out: [f64]) {
+    let marg = mag.len() > 0
+    let q = if marg { from_compass(at(acc, 0), at(mag, 0)) } else if first.len() == 4 {
+        unit(quaternion(first))
+    } else {
+        from_gravity(at(acc, 0))
+    }
+    put(mut out, 0, q)
+    for i in 1..gyr.len() / 3 {
+        q = if marg { update_marg(q, at(gyr, i), at(acc, i), at(mag, i), gain, dt, dt) } else {
+            update_imu(q, at(gyr, i), at(acc, i), gain, dt)
+        }
+        put(mut out, i, q)
+    }
+}
+
+@export("ahrs_madgwick")
+pub fn export_madgwick(gyr: [f64], acc: [f64], mag: [f64], first: [f64], gain: f64, dt: f64, mut out: [f64]) {
+    run(gyr, acc, mag, first, gain, dt, mut out)
+}
+
+@export("ahrs_madgwick_step")
+pub fn export_step(q: [f64], gyr: [f64], acc: [f64], mag: [f64], gain: f64, dt: f64, idle: f64, mut out: [f64]) {
+    let s = quaternion(q)
+    put(mut out, 0, if mag.len() > 0 { update_marg(s, at(gyr, 0), at(acc, 0), at(mag, 0), gain, dt, idle) } else {
+        update_imu(s, at(gyr, 0), at(acc, 0), gain, dt)
+    })
+}
+
+test "at rest nothing changes" {
+    let q = from_gravity(V { x: 0.0, y: 0.0, z: 9.8 })
+    assert (q.w - 1.0).abs() < 0.000000000001
+    let r = update_imu(q, V { x: 0.0, y: 0.0, z: 0.0 }, V { x: 1.0, y: 0.0, z: 0.0 }, 0.1, 0.01)
+    assert (r.w - 1.0).abs() < 0.000000000001
+}
+
+test "a turn around z adds up" {
+    let q = Q { w: 1.0, x: 0.0, y: 0.0, z: 0.0 }
+    for _ in 0..1000u64 { q = update_imu(q, V { x: 0.0, y: 0.0, z: 1.0 }, V { x: 0.0, y: 0.0, z: 1.0 }, 0.033, 0.001) }
+    assert (q.z - 0.5f64.sin()).abs() < 0.00001
+    assert (size(q) - 1.0).abs() < 0.000000000001
+}
+
+test "gravity pulls a wrong start back" {
+    let q = Q { w: 0.9, x: 0.4, y: 0.0, z: 0.0 }
+    for _ in 0..3000u64 { q = update_imu(q, V { x: 0.0, y: 0.0, z: 0.000001 }, V { x: 0.0, y: 0.0, z: 1.0 }, 0.5, 0.01) }
+    assert q.w.abs() > 0.999
+}
+
+test "the compass faces north" {
+    let q = from_compass(V { x: 0.0, y: 0.0, z: 1.0 }, V { x: 1.0, y: 0.0, z: 0.5 })
+    assert (q.w - 1.0).abs() < 0.000000000001
+}

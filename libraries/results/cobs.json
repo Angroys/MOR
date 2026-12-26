@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.002240963023382273,
+    "high": 0.5325909102144256,
+    "low": 0.4642927256601725,
+    "original_ms": 0.0010699539987973543,
+    "speedup": 0.4774527681329068,
+    "task": "Encode a packet of 1,000 bytes"
+   },
+   {
+    "blood_ms": 0.0018768230739450254,
+    "high": 0.4968803542260021,
+    "low": 0.31232149835110673,
+    "original_ms": 0.0006717776425238385,
+    "speedup": 0.35793338852755163,
+    "task": "Decode it"
+   },
+   {
+    "blood_ms": 4.700919,
+    "high": 0.6269468959424609,
+    "low": 0.5797255298250187,
+    "original_ms": 2.8490595,
+    "speedup": 0.6060643674141163,
+    "task": "Encode 1 MB with many zeros"
+   },
+   {
+    "blood_ms": 0.001832868111163448,
+    "high": 0.05588628553292519,
+    "low": 0.04626125400517557,
+    "original_ms": 9.777693339293696e-05,
+    "speedup": 0.05334640981389064,
+    "task": "Encode 4 bytes"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.2.3"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 926,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 926,
+  "failed": 0,
+  "refused": 0
+ }
+}

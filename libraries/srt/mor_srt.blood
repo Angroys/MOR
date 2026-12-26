@@ -1,0 +1,422 @@
+/// SRT subtitles, after the Python library srt. Text is UTF-8.
+namespace mor_srt
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+/// The length of the white space character at `i`, or 0.
+priv fn space(t: [u8], i: u64) -> u64 {
+    if i >= t.len() { return 0 }
+    let c = t[i]
+    if c < 0x80 { return if (c >= 9 && c <= 13) || (c >= 28 && c <= 32) { 1 } else { 0 } }
+    if c == 0xc2 { return if t[i + 1] == 0x85 || t[i + 1] == 0xa0 { 2 } else { 0 } }
+    if c < 0xe1 || c > 0xe3 { return 0 }
+    let (a, b) = (t[i + 1], t[i + 2])
+    let yes = match c {
+        0xe1 => a == 0x9a && b == 0x80,
+        0xe2 => (a == 0x80 && (b <= 0x8a || b == 0xa8 || b == 0xa9 || b == 0xaf)) || (a == 0x81 && b == 0x9f),
+        _ => a == 0x80 && b == 0x80,
+    }
+    if yes { 3 } else { 0 }
+}
+
+priv fn skip_space(t: [u8], from: u64) -> u64 {
+    let i = from
+    loop {
+        let n = space(t, i)
+        if n == 0 { break i }
+        i += n
+    }
+}
+
+priv fn is_digit(t: [u8], i: u64) -> bool { i < t.len() && t[i] >= '0' && t[i] <= '9' }
+
+/// The length of the character between the parts of a time: `,.:` or their full-width forms.
+priv fn delimiter(t: [u8], i: u64) -> u64 {
+    if i >= t.len() { return 0 }
+    let c = t[i]
+    if c == ',' || c == '.' || c == ':' { return 1 }
+    if c == 0xef && t[i + 1] == 0xbc && (t[i + 2] == 0x8c || t[i + 2] == 0x8e || t[i + 2] == 0x9a) { return 3 }
+    if c == 0xe3 && t[i + 1] == 0x80 && t[i + 2] == 0x82 { return 3 }
+    0
+}
+
+priv const LARGEST: i64 = 1000000000000
+
+/// A number and where it ends. Numbers above `LARGEST` stay there, and are refused later.
+@derive(Copy) struct Number { value: i64, end: u64 }
+
+priv fn number(t: [u8], from: u64) -> Number {
+    let value: i64 = 0
+    let i = from
+    while is_digit(t, i) {
+        value = std.num.min(value * 10 + (t[i] - '0').to_i64(), LARGEST)
+        i += 1
+    }
+    Number { value, end: i }
+}
+
+/// A time in ms. `large` if a part of it is too large.
+@derive(Copy) struct Stamp { ms: i64, end: u64, large: bool }
+
+/// Hours, minutes and seconds, and perhaps milliseconds.
+priv fn stamp(t: [u8], from: u64) -> Option<Stamp> {
+    if !is_digit(t, from) { return .None }
+    let h = number(t, from)
+    let d = delimiter(t, h.end)
+    if d == 0 || !is_digit(t, h.end + d) { return .None }
+    let m = number(t, h.end + d)
+    d = delimiter(t, m.end)
+    if d == 0 || !is_digit(t, m.end + d) { return .None }
+    let s = number(t, m.end + d)
+    let ms = number(t, s.end + delimiter(t, s.end))
+    let large = h.value == LARGEST || m.value == LARGEST || s.value == LARGEST || ms.value == LARGEST
+    .Some(Stamp { ms: h.value * 3600000 + m.value * 60000 + s.value * 1000 + ms.value, end: ms.end, large })
+}
+
+@derive(Copy) struct Index { value: i64, next: u64 }
+
+/// An index, which stands on a line before a time. `next` is where the time starts.
+priv fn index(t: [u8], from: u64) -> Option<Index> {
+    let negative = from < t.len() && t[from] == '-'
+    let i = if negative { from + 1 } else { from }
+    if !is_digit(t, i) { return .None }
+    let whole = number(t, i)
+    i = whole.end
+    if i < t.len() && t[i] == '.' { i += 1 }
+    while is_digit(t, i) { i += 1 }
+    let next = skip_space(t, i)
+    if next == i || t[next - 1] != '\n' { return .None }
+    .Some(Index { value: if negative { 0 - whole.value } else { whole.value }, next })
+}
+
+@derive(Copy) struct Header { has_index: bool, index: i64, start: Stamp, stop: Stamp, note: u64, note_end: u64, content: u64 }
+
+priv fn skip_blanks(t: [u8], from: u64) -> u64 {
+    let i = from
+    while i < t.len() && t[i] == ' ' { i += 1 }
+    i
+}
+
+/// The length of a line end at `i`, or 0.
+priv fn line_end(t: [u8], i: u64) -> u64 {
+    if i < t.len() && t[i] == '\n' { return 1 }
+    if i + 1 < t.len() && t[i] == '\r' && t[i + 1] == '\n' { 2 } else { 0 }
+}
+
+priv fn header(t: [u8], from: u64) -> Option<Header> {
+    let i = skip_space(t, from)
+    let found = index(t, i)
+    let at = if found is .Some(x) { x.next } else { i }
+    let .Some(start) = stamp(t, at) else { return .None }
+    i = skip_blanks(t, start.end)
+    if i + 1 >= t.len() || t[i] != '-' || (t[i + 1] != ' ' && t[i + 1] != '-') { return .None }
+    i = skip_blanks(t, i + 2)
+    if i >= t.len() || t[i] != '>' { return .None }
+    let .Some(stop) = stamp(t, skip_blanks(t, i + 1)) else { return .None }
+    let note = stop.end
+    if note < t.len() && t[note] == ' ' { note += 1 }
+    let end = note
+    while end < t.len() && t[end] != '\r' && t[end] != '\n' { end += 1 }
+    let eol = line_end(t, end)
+    if eol == 0 && end < t.len() { return .None }
+    let (has_index, value) = if found is .Some(x) { (true, x.value) } else { (false, 0i64) }
+    .Some(Header { has_index, index: value, start, stop, note, note_end: end, content: end + eol })
+}
+
+/// True if an index and a time start at `i`.
+priv fn indexed(t: [u8], i: u64) -> bool { if index(t, i) is .Some(x) { stamp(t, x.next).is_some() } else { false } }
+
+@derive(Copy) struct Extent { end: u64, next: u64 }
+
+/// Where the content that starts at `from` ends, and where the next subtitle starts. Blank lines belong to the content
+/// unless the next subtitle or the end follows.
+priv fn content(t: [u8], from: u64) -> Extent {
+    let i = from
+    loop {
+        let n = std.bytes.find_byte(t, i, t.len(), '\n')
+        if n >= t.len() { return Extent { end: t.len(), next: t.len() } }
+        let end = if n > from && t[n - 1] == '\r' { n - 1 } else { n }
+        let p = n + 1
+        if p == t.len() { return Extent { end, next: p } }
+        let blank = line_end(t, p)
+        if blank > 0 {
+            let q = p + blank
+            if q == t.len() || stamp(t, q).is_some() || indexed(t, q) { return Extent { end, next: q } }
+        }
+        if indexed(t, p) { return Extent { end, next: p } }
+        i = p
+    }
+}
+
+priv fn characters(t: [u8]) -> u64 {
+    let n: u64 = 0
+    for c in t { if (c & 0xc0) != 0x80 { n += 1 } }
+    n
+}
+
+priv fn only_space(t: [u8]) -> bool { t.len() > 0 && skip_space(t, 0) == t.len() }
+
+struct Parsed { records: Vec<u8>, text: Vec<u8>, count: u64, bad: bool, from: u64, to: u64 }
+
+/// Reads the subtitles. `.None` if a number is too large. Stops at other text unless `lenient`.
+fn parse(t: [u8], lenient: bool) -> Option<Parsed> {
+    let p = Parsed { records: [], text: Vec.with_capacity<u8>(t.len()), count: 0, bad: false, from: 0, to: 0 }
+    let expected: u64 = 0
+    let i: u64 = 0
+    loop {
+        let found: Option<Header> = .None
+        while i < t.len() {
+            let c = t[i]
+            if (c >= '0' && c <= '9') || c == '-' || space(t, i) > 0 {
+                found = header(t, i)
+                if found.is_some() { break }
+                // Later parts of the same white space cannot match either.
+                let next = skip_space(t, i)
+                if next > i {
+                    i = next
+                    continue
+                }
+            }
+            i += 1
+        }
+        if i != expected {
+            let gap = t[expected..i]
+            if !(expected == 0 && (only_space(gap) || gap == b"\xef\xbb\xbf")) && !lenient {
+                p.bad = true
+                p.from = expected
+                p.to = i
+                return .Some(p)
+            }
+        }
+        let .Some(h) = found else { return .Some(p) }
+        if h.start.large || h.stop.large || h.index == LARGEST || h.index == 0 - LARGEST { return .None }
+        let body = content(t, h.content)
+        let note = t[h.note..h.note_end]
+        for c in note { p.text.push(c) }
+        let size: u64 = 0
+        for k in h.content..body.end {
+            let c = t[k]
+            if c == '\r' && k + 1 < body.end && t[k + 1] == '\n' { continue }
+            p.text.push(c)
+            if (c & 0xc0) != 0x80 { size += 1 }
+        }
+        p.count += 1
+        p.records.push_u64_le(if h.has_index { 1 } else { 0 })
+        p.records.push_u64_le(h.index.to_u64())
+        p.records.push_u64_le(h.start.ms.to_u64())
+        p.records.push_u64_le(h.stop.ms.to_u64())
+        p.records.push_u64_le(characters(note))
+        p.records.push_u64_le(size)
+        i = body.next
+        expected = body.next
+    }
+}
+
+/// Four numbers (how many subtitles, 1 if there is other text, and the characters where that starts and ends), then six
+/// numbers for each subtitle, then the text of all.
+@export("srt_parse")
+pub fn export_parse(t: [u8], lenient: bool, mut out: [u8]) -> i64 {
+    let .Some(p) = parse(t, lenient) else { return -2 }
+    let all: Vec<u8> = Vec.with_capacity<u8>(32 + p.records.len() + p.text.len())
+    all.push_u64_le(p.count)
+    all.push_u64_le(if p.bad { 1 } else { 0 })
+    all.push_u64_le(if p.bad { characters(t[0..p.from]) } else { 0 })
+    all.push_u64_le(if p.bad { characters(t[0..p.to]) } else { 0 })
+    all.push_bytes(p.records)
+    all.push_bytes(p.text)
+    copy_out(all, mut out)
+}
+
+/// A time on its own, in ms. A line feed may follow.
+@export("srt_time")
+pub fn export_time(t: [u8]) -> i64 {
+    let .Some(s) = stamp(t, 0) else { return -1 }
+    if s.end != t.len() && !(s.end + 1 == t.len() && t[s.end] == '\n') { return -1 }
+    if s.large { -2 } else { s.ms }
+}
+
+priv fn push_padded(mut out: Vec<u8>, value: i64, width: u64) {
+    let digits: Vec<u8> = []
+    digits.push_i64(value)
+    for _ in digits.len()..width { out.push('0') }
+    out.push_bytes(digits)
+}
+
+/// Writes a time in microseconds as `01:23:04,000`. Hours before 0 have a minus, as in Python.
+priv fn push_time(mut out: Vec<u8>, us: i64) {
+    let ms = us / 1000
+    if us % 1000 < 0 { ms -= 1 }
+    let hours = ms / 3600000
+    if ms % 3600000 < 0 { hours -= 1 }
+    let rest = ms - hours * 3600000
+    push_padded(mut out, hours, 2)
+    out.push(':')
+    push_padded(mut out, rest / 60000, 2)
+    out.push(':')
+    push_padded(mut out, rest / 1000 % 60, 2)
+    out.push(',')
+    push_padded(mut out, rest % 1000, 3)
+}
+
+/// Adds content without blank lines and without line ends around it, and with `eol` for each line end.
+priv fn push_content(mut out: Vec<u8>, t: [u8], strict: bool, eol: [u8]) {
+    let from: u64 = 0
+    let to = t.len()
+    let fix = false
+    if strict {
+        fix = t.len() == 0 || t[0] == '\n'
+        for i in 1..std.num.max(t.len(), 1) { if t[i] == '\n' && t[i - 1] == '\n' { fix = true } }
+        if fix {
+            while from < to && t[from] == '\n' { from += 1 }
+            while to > from && t[to - 1] == '\n' { to -= 1 }
+        }
+    }
+    for i in from..to {
+        if t[i] != '\n' {
+            out.push(t[i])
+        } else if !fix || t[i - 1] != '\n' { out.push_bytes(eol) }
+    }
+}
+
+@derive(Copy) struct Sub { start: i64, stop: i64, index: i64, has_index: bool, bare: bool, place: u64, note: u64, body: u64, end: u64 }
+
+/// The subtitles from four numbers each (start, end, index, and 1 if there is an index plus 2 for no
+/// space before the note) and their texts with a NUL after each.
+priv fn read_subs(meta: [i64], text: [u8]) -> Option<Vec<Sub>> {
+    let subs: Vec<Sub> = Vec.with_capacity<Sub>(meta.len() / 4)
+    let at: u64 = 0
+    for k in 0..meta.len() / 4 {
+        let body = std.bytes.find_byte(text, at, text.len(), 0) + 1
+        if body > text.len() { return .None }
+        let end = std.bytes.find_byte(text, body, text.len(), 0)
+        if end >= text.len() { return .None }
+        subs.push(Sub { start: meta[4 * k], stop: meta[4 * k + 1], index: meta[4 * k + 2], has_index: meta[4 * k + 3] & 1 == 1,
+            bare: meta[4 * k + 3] >= 2, place: k,
+            note: at, body, end })
+        at = end + 1
+    }
+    // A text with its own NUL cannot be told apart.
+    if at == text.len() { .Some(subs) } else { .None }
+}
+
+/// Sorts by start, end and index. False if a subtitle without an index must be compared with one that has it.
+priv fn sort_subs(mut subs: Vec<Sub>) -> bool {
+    subs.sort_by({ (a: Sub, b: Sub) -> Ordering =>
+        if a.start != b.start { a.start.cmp(b.start) } else if a.stop != b.stop { a.stop.cmp(b.stop) } else if a.index != b.index {
+            a.index.cmp(b.index)
+        } else { a.place.cmp(b.place) }
+    })
+    for k in 1..std.num.max(subs.len(), 1) {
+        let (a, b) = (subs[k - 1], subs[k])
+        if a.start == b.start && a.stop == b.stop && a.has_index != b.has_index { return false }
+    }
+    true
+}
+
+priv fn is_useful(s: Sub, text: [u8]) -> bool {
+    s.start >= 0 && s.start < s.stop && skip_space(text[s.body..s.end], 0) < s.end - s.body
+}
+
+fn compose(text: [u8], meta: [i64], eol: [u8], first: i64, reindex: bool, strict: bool) -> Option<Vec<u8>> {
+    let .Some(subs) = read_subs(meta, text) else { return .None }
+    if reindex && !sort_subs(mut subs) { return .None }
+    let out: Vec<u8> = Vec.with_capacity<u8>(text.len() + subs.len() * 40)
+    let next = first
+    for s in subs {
+        let index = s.index
+        if reindex {
+            if !is_useful(s, text) { continue }
+            index = next
+            next += 1
+        }
+        push_padded(mut out, index, 0)
+        out.push_bytes(eol)
+        push_time(mut out, s.start)
+        out.push_bytes(b" --> ")
+        push_time(mut out, s.stop)
+        if s.body - 1 > s.note {
+            if !s.bare { out.push(' ') }
+            out.push_bytes(text[s.note..s.body - 1])
+        }
+        out.push_bytes(eol)
+        push_content(mut out, text[s.body..s.end], strict, eol)
+        out.push_bytes(eol)
+        out.push_bytes(eol)
+    }
+    .Some(out)
+}
+
+@export("srt_compose")
+pub fn export_compose(text: [u8], meta: [i64], eol: [u8], first: i64, reindex: bool, strict: bool, mut out: [u8]) -> i64 {
+    match compose(text, meta, eol, first, reindex, strict) { .Some(v) => copy_out(v, mut out), .None => -2 }
+}
+
+/// Fills `out` with the places of the subtitles in their new order. Returns how many stay.
+@export("srt_order")
+pub fn export_order(text: [u8], meta: [i64], skip: bool, mut out: [i64]) -> i64 {
+    let .Some(subs) = read_subs(meta, text) else { return -2 }
+    if !sort_subs(mut subs) { return -2 }
+    let n: u64 = 0
+    for s in subs {
+        if skip && !is_useful(s, text) { continue }
+        out[n] = s.place.to_i64()
+        n += 1
+    }
+    n.to_i64()
+}
+
+@export("srt_legal")
+pub fn export_legal(text: [u8], mut out: [u8]) -> i64 {
+    let v: Vec<u8> = []
+    push_content(mut v, text, true, b"\n")
+    copy_out(v, mut out)
+}
+
+@export("srt_stamp")
+pub fn export_stamp(us: i64, mut out: [u8]) -> i64 {
+    let v: Vec<u8> = []
+    push_time(mut v, us)
+    copy_out(v, mut out)
+}
+
+priv const EXAMPLE: [u8; 178] = b"422\n00:31:39,931 --> 00:31:41,931\nUsing mainly spoons,\n\n423\n00:31:41,933 --> 00:31:43,435\nwe dig a tunnel under the city and release it into the wild.\n\n424\n0:0:0 --> 1:2:3\nx\n\ny\n\n"
+
+test "the example of the documentation" {
+    let .Some(p) = parse(EXAMPLE, false) else { assert false; return }
+    assert p.count == 3 && !p.bad
+    assert p.text == b"Using mainly spoons,we dig a tunnel under the city and release it into the wild.x\n\ny"
+}
+
+test "other text is reported" {
+    let .Some(p) = parse(b"hello\n1\n00:00:01,000 --> 00:00:02,000\nx", false) else { assert false; return }
+    assert p.bad && p.from == 0 && p.to == 5 && p.count == 0
+    let .Some(q) = parse(b"hello\n1\n00:00:01,000 --> 00:00:02,000\nx", true) else { assert false; return }
+    assert !q.bad && q.count == 1 && q.text == b"x"
+}
+
+test "times" {
+    assert export_time(b"01:23:04,000") == 4984000
+    assert export_time(b"1.2.3") == 3723000
+    assert export_time(b"1:2") == -1
+    let v: Vec<u8> = []
+    push_time(mut v, 4984000000)
+    assert v == b"01:23:04,000"
+    let w: Vec<u8> = []
+    push_time(mut w, -1000)
+    assert w == b"-1:59:59,999"
+}
+
+test "blank lines are removed" {
+    let v: Vec<u8> = []
+    push_content(mut v, b"\nfoo\n\nbar\n", true, b"\n")
+    assert v == b"foo\nbar"
+}
+
+test "compose sorts and numbers" {
+    let meta: Vec<i64> = [2000000, 3000000, 7, 1, 1000000, 2000000, 9, 1]
+    let .Some(v) = compose(b"\0y\0\0x\0", meta, b"\n", 1, true, true) else { assert false; return }
+    assert v == b"1\n00:00:01,000 --> 00:00:02,000\nx\n\n2\n00:00:02,000 --> 00:00:03,000\ny\n\n"
+}

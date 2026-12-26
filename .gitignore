@@ -8,3 +8,4 @@
 *.p12
 *.log
 *.sqlite
+__pycache__/

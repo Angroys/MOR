@@ -1,9 +1,10 @@
 # Python libraries in Blood
 
 Popular Python libraries, rebuilt in [Blood](https://github.com/anomalyco/blood) so that they do the same with less time or
-memory. 11 are complete enough to install. 24 more are prototypes that are being completed.
+memory. 11 are complete enough to install. 129 smaller ports cover part
+of their originals and can be built from this folder. 24 more are prototypes that are being completed.
 
-[Back to Mac on Blood](../README.md) · [Ready to install](#ready-to-install) · [Prototypes](#prototypes) · [How it was measured](#how-it-was-measured) · [Ask for a library](../../../issues/new/choose)
+[Back to Mac on Blood](../README.md) · [Ready to install](#ready-to-install) · [Ports with code](#ports-with-code) · [Prototypes](#prototypes) · [Ask for a library](../../../issues/new/choose)
 
 ## Ready to install
 
@@ -33,6 +34,79 @@ and says what is missing or different.
   can be loaded here. The ones that fail look at internals of the original, except one in python-slugify, which
   is about letters that are new in Unicode.
 
+## Ports with code
+
+These smaller libraries have their Blood code, tests and benchmarks in this folder. You build them yourself. Each one
+covers part of its original, and its page lists the limits. Where a port does not cover an input, it stops with an error
+and does not guess.
+
+<!-- ports:start, written by run.py report -->
+
+| Topic | Ports | Faster in the main task | Same or slower |
+| --- | ---: | ---: | --- |
+| [Text](topics/text.md) | 19 | 17 | jellyfish, wcwidth |
+| [Encoding, hashing and encryption](topics/encoding.md) | 20 | 17 | base36, cobs, varint |
+| [File formats and parsing](topics/formats.md) | 20 | 18 | humanize, MarkupSafe |
+| [Maps and geometry](topics/geo.md) | 10 | 7 | haversine, mercantile, pygeohash |
+| [Dates and calendars](topics/dates.md) | 9 | 6 | convertdate, jdcal, timeago |
+| [Graphics and color](topics/graphics.md) | 13 | 12 | noise |
+| [Algorithms and games](topics/algorithms.md) | 17 | 14 | intervaltree, jenkspy, pymorton |
+| [Science and signals](topics/science.md) | 14 | 13 | transforms3d |
+| [Language processing](topics/nlp.md) | 7 | 7 | none |
+
+129 ports, 445 tests in Blood and 554,446 cases equal to the original. In the main task 111 ports were faster than the original. Of all 431 measured tasks, 55 were slower.
+
+<!-- ports:end -->
+
+### Use a port
+
+You need Blood 0.0.23, Clang 16 or later and Python 3.11 or later. From the main folder of this repository:
+
+```sh
+python3 libraries/run.py build base58
+```
+
+```python
+import sys
+sys.path.insert(0, "libraries")
+import mor_ffi
+base58 = mor_ffi.load("base58")
+base58.b58encode(b"hello world")   # b'StV1DL6CwTryKyV'
+```
+
+A port has the same function names as its original, and does not need the original. Thirteen ports that work with arrays or
+images need NumPy or Pillow: ahrs, colormath, colorthief, detecta, fastdtw, lttb, nolds, opensimplex, pymannkendall,
+pyquaternion, runstats, similaritymeasures and transforms3d. The ports are not on PyPI yet.
+
+### Test and measure them yourself
+
+```sh
+python3 -m venv target/venv && . target/venv/bin/activate
+pip install -r libraries/requirements.txt   # the originals
+python3 libraries/run.py all                # build, test, measure and write the pages
+python3 libraries/run.py test toml chess    # or only some
+```
+
+### How the ports were measured
+
+- The speed was measured on Linux x86-64 only. The tests also ran on a Mac with an M4 and macOS 27: all 129 ports build
+  there, and 128 give the results of the original. The original of `noise` rounds differently on Apple silicon, which
+  [its page](noise/README.md) explains.
+- Both versions ran in the same Python process, in turns, with the same input. Their results were compared first.
+- The tables show the median processor time of 11 rounds, because the computer was busy with other work. The Blood time
+  includes the call from Python. Treat a difference under 10% as a tie.
+- Every comparison was repeated with other random inputs, and the first 100 ports were measured twice.
+- "Python" is the original as you install it. Some originals already use compiled code, and the tables mark them.
+- Some gains come from a better method and not from the language. The limits on each page say where we know this.
+- Ports that turned out slower stay in the list, so that nobody has to find out again. A very short call often loses,
+  because the step from Python to Blood takes 1 to 3 microseconds.
+
+### What is in each folder
+
+`port.py` is the Python side, the `.blood` file has the port and its tests, `suite.py` compares it with the original and
+times both, and `LICENSE.original` has the original's license. [`run.py`](run.py) runs all of them, and
+[`results/`](results) keeps the numbers.
+
 ## Prototypes
 
 > **These are not replacements yet.** Each one does a single task of the original library, and you can't install them. The
@@ -44,7 +118,7 @@ JiWER, is now complete and listed above.
 "Python" and "Blood" are milliseconds for one typical task. Lower is better. "All cases" covers the other tests too, and
 uses the more careful figure when two checks disagreed. A result says nothing about the parts that were not rebuilt.
 
-### Text and documents
+#### Text and documents
 
 | Library | For | Task measured | Python (ms) | Blood (ms) | All cases | Limits |
 | --- | --- | --- | ---: | ---: | --- | --- |
@@ -56,7 +130,7 @@ uses the more careful figure when two checks disagreed. A result says nothing ab
 | [chardet](https://github.com/chardet/chardet) | Detecting text encodings | Detect the encoding of 43 files | 52.5 | 25.2 | 1.2 to 2.9 times faster | Three stages are in Blood, and chardet does the rest. Very short inputs gain little. |
 | [tabulate](https://github.com/astanin/python-tabulate) | Text tables | Format 20,000 rows with numbers given as text | 410 | 10.3 | 18 to 47 times faster | Default options, single-line cells and the simpler formats. The original does everything else. |
 
-### Files and data
+#### Files and data
 
 | Library | For | Task measured | Python (ms) | Blood (ms) | All cases | Limits |
 | --- | --- | --- | ---: | ---: | --- | --- |
@@ -66,14 +140,14 @@ uses the more careful figure when two checks disagreed. A result says nothing ab
 | [marshmallow](https://github.com/marshmallow-code/marshmallow) | Checking and loading records | Load 3,000 valid records | 48.8 | 1.40 | 20 to 36 times faster in batches, 7 to 17 otherwise | Common field types only. No hooks, custom fields or dumping. |
 | [feedparser](https://github.com/kurtmckee/feedparser) | RSS and Atom feeds | Parse a feed with 100 posts, 346 KB | 73.7 | 3.02 | 14 to 28 times faster | Refuses what it does not cover, including 1,019 of the 2,242 files in feedparser's test suite. Timed on made-up feeds. |
 
-### Dates and calendars
+#### Dates and calendars
 
 | Library | For | Task measured | Python (ms) | Blood (ms) | All cases | Limits |
 | --- | --- | --- | ---: | ---: | --- | --- |
 | [python-dateutil](https://github.com/dateutil/dateutil) | Reading dates | Read 10,000 dates in 12 formats, one call each | 136 | 21.9 | 5 to 8 times faster | A new function for whole lists is 46 to 78 times faster, but dateutil has no such function. No fuzzy parsing. Python's own `fromisoformat` is faster for plain ISO dates. |
 | [icalendar](https://github.com/PyCalendar/icalendar) | Calendar files | Read a calendar with 500 events | 116 | 31.5 | 3 to 4 times faster, 2 to 2.5 with repeated events | Common event files only, tested on made-up calendars. Repeated events were compared with [recurring-ical-events](https://github.com/PyCalendar/recurring-ical-events). |
 
-### Language and search
+#### Language and search
 
 | Library | For | Task measured | Python (ms) | Blood (ms) | All cases | Limits |
 | --- | --- | --- | ---: | ---: | --- | --- |
@@ -82,7 +156,7 @@ uses the more careful figure when two checks disagreed. A result says nothing ab
 | [rank-bm25](https://github.com/dorianbrown/rank_bm25) | Ranking documents | Build an index of 8,000 paragraphs | 41.5 | 12.5 | 3 to 4 times faster | Queries were over 100 times faster, but mostly because of a better method. The same method in NumPy comes close. |
 | [langdetect](https://github.com/Mimino666/langdetect) | Detecting languages | Detect the language of an English sentence | 0.949 | 0.0375 | 20 to 40 times faster on sentences | Part of the gain comes from a more compact language model. |
 
-### Machine learning and science
+#### Machine learning and science
 
 | Library | For | Task measured | Python (ms) | Blood (ms) | All cases | Limits |
 | --- | --- | --- | ---: | ---: | --- | --- |
@@ -93,7 +167,7 @@ uses the more careful figure when two checks disagreed. A result says nothing ab
 | [FilterPy](https://github.com/rlabbe/filterpy) | Kalman filters | 2,000 steps with 4 states | 17.8 | 3.57 | 4 to 6.6 times faster with 2 to 9 states | **Slower above about 40 states:** about 3 times slower at 60 states and 7 times at 200. |
 | [umap-learn](https://github.com/lmcinnes/umap) | Showing data in two dimensions | Layout step for 150 points | 98.3 | 130 | **12 to 44% slower** | The original already compiles this step with Numba. Its mode with 10 threads is faster still. |
 
-## How it was measured
+### How the prototypes were measured
 
 This is about the prototypes.
 

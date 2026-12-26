@@ -1,0 +1,4 @@
+Package {
+    name: "mor_py3dbp"
+    ffi: Ffi { symbols: ["py3dbp_*"] }
+}

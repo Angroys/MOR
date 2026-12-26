@@ -1,0 +1,122 @@
+/// Numbers for people, after the Python library humanize.
+namespace mor_humanize
+
+priv fn put(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+priv fn number(text: [u8]) -> f64 { std.num.parse_f64(std.text.from_utf8_lossy(text)) ?? 0.0 }
+
+priv fn fixed(x: f64, decimals: u64) -> str { std.text.fmt_f64_fixed_ties_even(x, decimals) }
+
+/// Adds commas between the thousands of the digits before the point.
+fn group(text: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(text.len() + text.len() / 3 + 1)
+    let from: u64 = if text.len() > 0 && text[0] == '-' { 1 } else { 0 }
+    if from == 1 { out.push('-') }
+    let end = from
+    while end < text.len() && text[end] >= '0' && text[end] <= '9' { end += 1 }
+    for i in from..end {
+        if i > from && (end - i) % 3 == 0 { out.push(',') }
+        out.push(text[i])
+    }
+    out.push_bytes(text[end..text.len()])
+    out
+}
+
+/// A size in bytes. `mode` is 0 for kB, 1 for KiB and 2 for the short form of `ls -sh`.
+fn size(x: f64, mode: u8, decimals: u64) -> str {
+    let letters: [u8; 10] = b"kMGTPEZYRQ"
+    let base: f64 = if mode == 0 { 1000.0 } else { 1024.0 }
+    let magnitude = if x < 0.0 { 0.0 - x } else { x }
+    if magnitude == 1.0 && mode != 2 { return std.text.show(x.to_i64()).concat(" Byte") }
+    if magnitude < base { return std.text.show(x.to_i64()).concat(if mode == 2 { "B" } else { " Bytes" }) }
+    let steps = magnitude.ln() / base.ln()
+    let exponent: u64 = if steps >= 10.0 { 10 } else { steps.to_u64() }
+    if exponent < 10 && number(fixed(magnitude / base.pow(exponent.to_f64()), decimals)) >= base { exponent += 1 }
+    let out = fixed(x / base.pow(exponent.to_f64()), decimals)
+    if mode != 2 { out.push(" ") }
+    let letter = letters[exponent - 1] & 127
+    out.push_byte(if mode > 0 && letter == 'k' { 'K' } else { letter })
+    if mode == 0 { out.push("B") } else if mode == 1 { out.push("iB") }
+    out
+}
+
+/// A whole number in words, such as `1.2 million`. `digits` is the number without a sign.
+fn words(digits: [u8], negative: bool, decimals: u64) -> str {
+    let names: [str; 12] = ["thousand", "million", "billion", "trillion", "quadrillion", "quintillion", "sextillion", "septillion",
+        "octillion", "nonillion", "decillion", "googol"]
+    let out = if negative { "-" } else { "" }
+    let n = digits.len()
+    if n < 4 {
+        out.push(std.text.from_utf8_lossy(digits))
+        return out
+    }
+    let unit: u64 = if n > 100 { 11 } else { std.num.min((n - 1) / 3 - 1, 10) }
+    let zeros: u64 = if unit == 11 { 100 } else { unit * 3 + 3 }
+    // Writing the point into the digits gives the exact quotient, which is then rounded once.
+    let quotient: Vec<u8> = digits[0..n - zeros].to_vec()
+    quotient.push('.')
+    quotient.push_bytes(digits[n - zeros..n])
+    let rounded = number(fixed(number(quotient), decimals))
+    if unit < 10 && rounded == 1000.0 {
+        unit += 1
+        rounded = 1.0
+    }
+    out.push(fixed(rounded, decimals))
+    out.push(" ")
+    out.push(names[unit])
+    out
+}
+
+/// The number with `st`, `nd`, `rd` or `th`. In Python -1 % 10 is 9, so negative numbers count from the other side.
+fn ordinal(text: [u8]) -> Vec<u8> {
+    let out = text.to_vec()
+    let n = text.len()
+    let last = (text[n - 1] - '0').to_i64()
+    let two = if n > 1 && text[n - 2] != '-' { (text[n - 2] - '0').to_i64() * 10 + last } else { last }
+    if text[0] == '-' {
+        two = (100 - two) % 100
+        last = (10 - last) % 10
+    }
+    out.push_bytes(if two >= 11 && two <= 13 { "th" } else if last == 1 { "st" } else if last == 2 { "nd" } else if last == 3 { "rd" } else { "th" })
+    out
+}
+
+@export("humanize_size")
+pub fn export_size(x: f64, mode: u8, decimals: u64, mut out: [u8]) -> i64 { put(size(x, mode, decimals), mut out) }
+
+@export("humanize_group")
+pub fn export_group(text: [u8], mut out: [u8]) -> i64 { put(group(text), mut out) }
+
+@export("humanize_group_fixed")
+pub fn export_group_fixed(x: f64, decimals: u64, mut out: [u8]) -> i64 { put(group(fixed(x, decimals)), mut out) }
+
+@export("humanize_words")
+pub fn export_words(digits: [u8], negative: bool, decimals: u64, mut out: [u8]) -> i64 { put(words(digits, negative, decimals), mut out) }
+
+@export("humanize_ordinal")
+pub fn export_ordinal(text: [u8], mut out: [u8]) -> i64 { put(ordinal(text), mut out) }
+
+test "sizes" {
+    assert size(3000000.0, 0, 1) == "3.0 MB"
+    assert size(300.0, 2, 1) == "300B"
+    assert size(-4096.0, 1, 1) == "-4.0 KiB"
+    assert size(999999.0, 0, 1) == "1.0 MB"
+    assert size(1.0, 0, 1) == "1 Byte"
+}
+
+test "commas" {
+    assert group(b"1234567.891") == b"1,234,567.891"
+    assert group(b"-100") == b"-100"
+    assert group(b"1e+22") == b"1e+22"
+}
+
+test "words and ordinals" {
+    assert words(b"1200000", false, 1) == "1.2 million"
+    assert words(b"999999", true, 1) == "-1.0 million"
+    assert words(b"100", false, 1) == "100"
+    assert ordinal(b"111") == b"111th"
+    assert ordinal(b"103") == b"103rd"
+}

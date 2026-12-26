@@ -1,0 +1,4 @@
+Package {
+    name: "mor_logfmt"
+    ffi: Ffi { symbols: ["logfmt_*"] }
+}

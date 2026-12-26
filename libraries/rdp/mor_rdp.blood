@@ -1,0 +1,73 @@
+/// The Ramer-Douglas-Peucker algorithm for simplifying a line, after the Python library rdp.
+namespace mor_rdp
+
+priv fn norm(x: f64, y: f64, z: f64) -> f64 { (x * x + y * y + z * z).sqrt() }
+
+/// The distance from point `p` to the line from `s` to `e`, in 2 or 3 dimensions.
+priv fn distance(m: [f64], dim: u64, p: u64, s: u64, e: u64) -> f64 {
+    let (sx, sy) = (m[s * dim], m[s * dim + 1])
+    let (ex, ey) = (m[e * dim], m[e * dim + 1])
+    let (px, py) = (m[p * dim], m[p * dim + 1])
+    if dim == 2 {
+        if sx == ex && sy == ey { return norm(px - sx, py - sy, 0.0) }
+        let (ax, ay, bx, by) = (ex - sx, ey - sy, sx - px, sy - py)
+        return (ax * by - ay * bx).abs() / norm(ax, ay, 0.0)
+    }
+    let (sz, ez, pz) = (m[s * 3 + 2], m[e * 3 + 2], m[p * 3 + 2])
+    if sx == ex && sy == ey && sz == ez { return norm(px - sx, py - sy, pz - sz) }
+    let (ax, ay, az) = (ex - sx, ey - sy, ez - sz)
+    let (bx, by, bz) = (sx - px, sy - py, sz - pz)
+    norm(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) / norm(ax, ay, az)
+}
+
+/// Marks the points to keep with 1. `m` holds the points one after the other, `mask` one byte for each.
+@export("rdp_mask")
+pub fn export_mask(m: [f64], dim: u64, epsilon: f64, mut mask: [u8]) -> i64 {
+    let n = mask.len()
+    for i in 0..n { mask[i] = 1 }
+    if n < 3 { return 1 }
+    let stack: Vec<(u64, u64)> = [(0, n - 1)]
+    while stack.len() > 0 {
+        let (start, end) = stack[stack.len() - 1]
+        stack.truncate(stack.len() - 1)
+        let far: f64 = 0.0
+        let index = start
+        for i in start + 1..end {
+            let d = distance(m, dim, i, start, end)
+            if d > far {
+                index = i
+                far = d
+            }
+        }
+        if far > epsilon {
+            stack.push((start, index))
+            stack.push((index, end))
+        } else {
+            for i in start + 1..end { mask[i] = 0 }
+        }
+    }
+    1
+}
+
+test "points on a line go away" {
+    let mask: [u8; 4] = [9; 4]
+    let _ = export_mask([1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0], 2, 0.0, mut mask)
+    assert mask == b"\x01\0\0\x01"
+}
+
+test "keeps a corner, also in 3 dimensions" {
+    let mask: [u8; 3] = [9; 3]
+    let _ = export_mask([0.0, 0.0, 5.0, 5.0, 10.0, 0.0], 2, 1.0, mut mask)
+    assert mask[1] == 1
+    let _ = export_mask([0.0, 0.0, 0.0, 0.0, 5.0, 5.0, 0.0, 0.0, 10.0], 3, 5.0, mut mask)
+    assert mask[1] == 0
+}
+
+test "a closed line, and one point" {
+    let mask: [u8; 3] = [9; 3]
+    let _ = export_mask([0.0, 0.0, 3.0, 4.0, 0.0, 0.0], 2, 4.9, mut mask)
+    assert mask[1] == 1
+    let one: [u8; 1] = [0]
+    let _ = export_mask([1.0, 2.0], 2, 0.0, mut one)
+    assert one[0] == 1
+}

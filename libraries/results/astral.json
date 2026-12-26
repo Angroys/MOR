@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.4316178,
+    "high": 2.70064821566772,
+    "low": 2.3668662961248947,
+    "original_ms": 3.6765125,
+    "speedup": 2.56808241696911,
+    "task": "Sun times of 60 days"
+   },
+   {
+    "blood_ms": 0.512777625,
+    "high": 1.839689871643808,
+    "low": 1.6151050661558675,
+    "original_ms": 0.8699321111111111,
+    "speedup": 1.6965094978766109,
+    "task": "Elevation at 144 times"
+   },
+   {
+    "blood_ms": 0.005045928196147111,
+    "high": 2.7257707489303877,
+    "low": 2.342191740693096,
+    "original_ms": 0.012224693675889327,
+    "speedup": 2.422684826395997,
+    "task": "One sunrise"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "3.2"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 4183,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 4183,
+  "failed": 0,
+  "refused": 0
+ }
+}

@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.489880857142857,
+    "high": 0.3523255783028811,
+    "low": 0.33002708439294776,
+    "original_ms": 0.49919525,
+    "speedup": 0.3350571608506375,
+    "task": "Encode 1,000 places, one call each"
+   },
+   {
+    "blood_ms": 0.30124476923076926,
+    "high": 0.9220918463385266,
+    "low": 0.8003197241008102,
+    "original_ms": 0.25708525,
+    "speedup": 0.8534098389707117,
+    "task": "Encode 1,000 places in one call"
+   },
+   {
+    "blood_ms": 1.93450175,
+    "high": 0.5298147095438756,
+    "low": 0.22570098752680096,
+    "original_ms": 0.4875553125,
+    "speedup": 0.25203146624188894,
+    "task": "Decode 1,000 geohashes"
+   },
+   {
+    "blood_ms": 5.26641,
+    "high": 2.321903907054743,
+    "low": 1.828802285183233,
+    "original_ms": 10.846769,
+    "speedup": 2.0596134748339003,
+    "task": "Neighbours of 1,000 geohashes"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "3.6.0"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 1339,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 1339,
+  "failed": 0,
+  "refused": 0
+ }
+}

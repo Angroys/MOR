@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.1246965142857143,
+    "high": 2.1260732312467217,
+    "low": 1.6877503436293593,
+    "original_ms": 0.2306732894736842,
+    "speedup": 1.8498776072051841,
+    "task": "Soundex of 61 names"
+   },
+   {
+    "blood_ms": 0.18065076744186045,
+    "high": 8.261797514148611,
+    "low": 7.754591705399747,
+    "original_ms": 1.4391496000000001,
+    "speedup": 7.966473768029617,
+    "task": "Metaphone of 61 names"
+   },
+   {
+    "blood_ms": 0.13277141071428572,
+    "high": 7.427657547056557,
+    "low": 6.8847894665878595,
+    "original_ms": 0.93282125,
+    "speedup": 7.025768913515294,
+    "task": "Fuzzy Soundex of 61 names"
+   },
+   {
+    "blood_ms": 0.1318025254237288,
+    "high": 7.201364360006415,
+    "low": 5.86936638089732,
+    "original_ms": 0.8935552222222223,
+    "speedup": 6.779500008437265,
+    "task": "Soundex distance of 60 pairs"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.5.3"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 8664,
+  "failed": 0,
+  "refused": 6
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 8664,
+  "failed": 0,
+  "refused": 6
+ }
+}

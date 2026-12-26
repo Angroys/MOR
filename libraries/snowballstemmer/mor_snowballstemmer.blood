@@ -1,0 +1,268 @@
+/// The English (Porter2) stemmer, after the Python library snowballstemmer 3.2.1, which is generated from the Snowball
+/// project's english.sbl.
+namespace mor_snowballstemmer
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+priv const WHOLE: [(str, str); 15] = [
+    ("andes", "andes"), ("atlas", "atlas"), ("bias", "bias"), ("cosmos", "cosmos"), ("early", "earli"),
+    ("gently", "gentl"), ("howe", "howe"), ("idly", "idl"), ("news", "news"), ("only", "onli"), ("singly", "singl"),
+    ("skies", "sky"), ("skis", "ski"), ("sky", "sky"), ("ugly", "ugli"),
+]
+priv const PREFIXES: [str; 9] = ["arsen", "commun", "emerg", "gener", "inter", "later", "organ", "past", "univers"]
+/// Step 2: an ending and what replaces it. "ogi" needs an "l" before it, and "li" one of a few letters.
+priv const STEP2: [(str, str); 25] = [
+    ("anci", "ance"), ("enci", "ence"), ("ogi", "og"), ("li", ""), ("bli", "ble"), ("abli", "able"), ("alli", "al"),
+    ("fulli", "ful"), ("lessli", "less"), ("ousli", "ous"), ("entli", "ent"), ("aliti", "al"), ("biliti", "ble"),
+    ("iviti", "ive"), ("tional", "tion"), ("ational", "ate"), ("alism", "al"), ("ation", "ate"), ("ization", "ize"),
+    ("izer", "ize"), ("ator", "ate"), ("iveness", "ive"), ("fulness", "ful"), ("ousness", "ous"), ("ogist", "og"),
+]
+/// Step 3. "ative" must be in the second region.
+priv const STEP3: [(str, str); 9] = [
+    ("icate", "ic"), ("ative", ""), ("alize", "al"), ("iciti", "ic"), ("ical", "ic"), ("tional", "tion"),
+    ("ational", "ate"), ("ful", ""), ("ness", ""),
+]
+/// Step 4. "ion" needs an "s" or "t" before it.
+priv const STEP4: [(str, str); 18] = [
+    ("ic", ""), ("ance", ""), ("ence", ""), ("able", ""), ("ible", ""), ("ate", ""), ("ive", ""), ("ize", ""),
+    ("iti", ""), ("al", ""), ("ism", ""), ("ion", ""), ("er", ""), ("ous", ""), ("ant", ""), ("ent", ""), ("ment", ""),
+    ("ement", ""),
+]
+
+priv fn is_vowel(b: u8) -> bool { b == 'a' || b == 'e' || b == 'i' || b == 'o' || b == 'u' || b == 'y' }
+
+priv fn ends(word: [u8], tail: str) -> bool {
+    let t: [u8] = tail
+    word.len() >= t.len() && word[word.len() - t.len()..] == t
+}
+
+priv fn has_vowel(word: [u8]) -> bool {
+    for b in word { if is_vowel(b) { return true } }
+    false
+}
+
+/// The longest entry that ends the word.
+priv fn longest(word: [u8], table: [(str, str)]) -> Option<u64> {
+    let best = 0u64
+    let found: Option<u64> = .None
+    let last = word[word.len() - 1]
+    for k in 0..table.len() {
+        let ending: [u8] = table[k].0
+        if ending[ending.len() - 1] != last || ending.len() <= best { continue }
+        if word.len() >= ending.len() && word[word.len() - ending.len()..] == ending { best = ending.len(); found = .Some(k) }
+    }
+    found
+}
+
+priv fn swap(mut word: Vec<u8>, cut: u64, tail: str) {
+    word.truncate(word.len() - cut)
+    word.push_bytes(tail)
+}
+
+/// The position after the first vowel and the first consonant that follows it, from `at` on.
+priv fn rest_after(word: [u8], at: u64) -> Option<u64> {
+    let i = at
+    while i < word.len() && !is_vowel(word[i]) { i += 1 }
+    while i < word.len() && is_vowel(word[i]) { i += 1 }
+    if i < word.len() { .Some(i + 1) } else { .None }
+}
+
+/// The word ends in a short syllable.
+priv fn is_short(word: [u8]) -> bool {
+    let n = word.len()
+    if n >= 2 && is_vowel(word[n - 2]) && !is_vowel(word[n - 1]) {
+        if n == 2 { return true }
+        let c = word[n - 1]
+        if !is_vowel(word[n - 3]) && c != 'w' && c != 'x' && c != 'Y' { return true }
+    }
+    ends(word, "past")
+}
+
+priv fn step_1a(mut w: Vec<u8>) {
+    if ends(w, "'s'") { swap(mut w, 3, "") } else {
+        if ends(w, "'s") { swap(mut w, 2, "") } else { if ends(w, "'") { swap(mut w, 1, "") } }
+    }
+    if ends(w, "sses") { swap(mut w, 2, ""); return }
+    if ends(w, "ied") || ends(w, "ies") { swap(mut w, if w.len() >= 5 { 2 } else { 1 }, ""); return }
+    if !ends(w, "s") || ends(w, "ss") || ends(w, "us") { return }
+    if w.len() > 2 && has_vowel(w.view_of()[..w.len() - 2]) { swap(mut w, 1, "") }
+}
+
+priv fn step_1b(mut w: Vec<u8>, p1: u64) {
+    let eed = if ends(w, "eedly") { 5u64 } else { if ends(w, "eed") { 3u64 } else { 0u64 } }
+    if eed > 0 {
+        let at = w.len() - eed
+        if at < p1 { return }
+        let head = w.view_of()[..at]
+        if head == b"succ" || head == b"proc" || head == b"exc" { return }
+        swap(mut w, eed, "ee")
+        return
+    }
+    let cut = if ends(w, "ingly") { 5u64 } else { if ends(w, "edly") { 4u64 } else {
+        if ends(w, "ing") { 3u64 } else { if ends(w, "ed") { 2u64 } else { 0u64 } }
+    } }
+    if cut == 0 { return }
+    let at = w.len() - cut
+    if ends(w, "ing") {
+        if at == 2 && w[1] == 'y' && !is_vowel(w[0]) { swap(mut w, 4, "ie"); return }
+        for whole in ["evening", "canning", "inning", "earring", "herring", "outing"] {
+            if w.len() == whole.len() && ends(w, whole) { return }
+        }
+    }
+    if !has_vowel(w.view_of()[..at]) { return }
+    w.truncate(at)
+    if ends(w, "at") || ends(w, "bl") || ends(w, "iz") { w.push('e'); return }
+    let n = w.len()
+    let c = w[n - 1]
+    let doubles = c == 'b' || c == 'd' || c == 'f' || c == 'g' || c == 'm' || c == 'n' || c == 'p' || c == 'r' || c == 't'
+    if n >= 2 && w[n - 2] == c && doubles {
+        if n == 3 && (w[0] == 'a' || w[0] == 'e' || w[0] == 'o') { return }
+        w.truncate(n - 1)
+        return
+    }
+    if n == p1 && is_short(w) { w.push('e') }
+}
+
+priv fn step_2(mut w: Vec<u8>, p1: u64) {
+    let .Some(k) = longest(w, STEP2) else { return }
+    let n = STEP2[k].0.len()
+    let at = w.len() - n
+    if at < p1 { return }
+    let before: u8 = if at > 0 { w[at - 1] } else { 0 }
+    if n == 3 && STEP2[k].0 == "ogi" && before != 'l' { return }
+    if n == 2 {
+        let good = match before { 'c' | 'd' | 'e' | 'g' | 'h' | 'k' | 'm' | 'n' | 'r' | 't' => true, _ => false }
+        if !good { return }
+    }
+    swap(mut w, n, STEP2[k].1)
+}
+
+priv fn step_3(mut w: Vec<u8>, p1: u64, p2: u64) {
+    let .Some(k) = longest(w, STEP3) else { return }
+    let n = STEP3[k].0.len()
+    let at = w.len() - n
+    if at < p1 || (STEP3[k].0 == "ative" && at < p2) { return }
+    swap(mut w, n, STEP3[k].1)
+}
+
+priv fn step_4(mut w: Vec<u8>, p2: u64) {
+    let .Some(k) = longest(w, STEP4) else { return }
+    let n = STEP4[k].0.len()
+    let at = w.len() - n
+    if at < p2 { return }
+    if STEP4[k].0 == "ion" && (at == 0 || (w[at - 1] != 's' && w[at - 1] != 't')) { return }
+    swap(mut w, n, "")
+}
+
+priv fn step_5(mut w: Vec<u8>, p1: u64, p2: u64) {
+    let at = w.len() - 1
+    if w[at] == 'e' {
+        if at >= p2 || (at >= p1 && !is_short(w.view_of()[..at])) { w.truncate(at) }
+        return
+    }
+    if w[at] == 'l' && at >= p2 && at > 0 && w[at - 1] == 'l' { w.truncate(at) }
+}
+
+/// Stems a word in place. Letters outside ASCII are any bytes from 128 on, one per letter.
+fn stem(mut w: Vec<u8>) {
+    for (word, short) in WHOLE {
+        if word.len() == w.len() && ends(w, word) { w.clear(); w.push_bytes(short); return }
+    }
+    if w.len() < 3 { return }
+    if w[0] == '\'' { let rest = w.view_of()[1..].to_vec(); w.clear(); w.push_bytes(rest) }
+    // A "y" that sounds like a consonant becomes "Y" until the end.
+    let marked = false
+    if w[0] == 'y' { w[0] = 'Y'; marked = true }
+    for i in 1..w.len() { if w[i] == 'y' && is_vowel(w[i - 1]) { w[i] = 'Y'; marked = true } }
+    let p1 = w.len()
+    let p2 = w.len()
+    let first: Option<u64> = .None
+    for head in PREFIXES { if w.view_of().starts_with(std.bytes.of_str(head)) { first = .Some(head.len()); break } }
+    if first.is_none() { first = rest_after(w, 0) }
+    if first is .Some(a) {
+        p1 = a
+        if rest_after(w, a) is .Some(b) { p2 = b }
+    }
+    step_1a(mut w)
+    if w.len() > 0 { step_1b(mut w, p1) }
+    let n = w.len()
+    if n > 2 && (w[n - 1] == 'y' || w[n - 1] == 'Y') && !is_vowel(w[n - 2]) { w[n - 1] = 'i' }
+    if w.len() > 0 { step_2(mut w, p1) }
+    if w.len() > 0 { step_3(mut w, p1, p2) }
+    if w.len() > 0 { step_4(mut w, p2) }
+    if w.len() > 0 { step_5(mut w, p1, p2) }
+    if marked { for i in 0..w.len() { if w[i] == 'Y' { w[i] = 'y' } } }
+}
+
+/// Stems a word in UTF-8. `false` if it has more than 128 letters outside ASCII.
+fn stem_text(word: [u8], mut out: Vec<u8>) -> bool {
+    let plain = true
+    for b in word { if b >= 128 { plain = false; break } }
+    if plain {
+        let w = word.to_vec()
+        stem(mut w)
+        out.push_bytes(w)
+        return true
+    }
+    // One byte stands for each letter outside ASCII. Stemming only ever removes them at the end, or keeps them.
+    let letters: Vec<(u64, u64)> = []
+    let w: Vec<u8> = []
+    let i = 0u64
+    while i < word.len() {
+        if word[i] < 128 { w.push(word[i]); i += 1; continue }
+        let start = i
+        i += 1
+        while i < word.len() && word[i] >= 128 && word[i] < 192 { i += 1 }
+        if letters.len() == 128 { return false }
+        w.push((128 + letters.len()).to_u8())
+        letters.push((start, i))
+    }
+    stem(mut w)
+    for b in w {
+        if b < 128 { out.push(b) } else {
+            let (start, end) = letters[(b - 128).to_u64()]
+            out.push_bytes(word[start..end])
+        }
+    }
+    true
+}
+
+/// Stems the lines of `text`, one word each.
+@export("snowballstemmer_stem")
+pub fn export_stem(text: [u8], mut out: [u8]) -> i64 {
+    let done: Vec<u8> = Vec.with_capacity<u8>(text.len() + 16)
+    let start = 0u64
+    for i in 0..text.len() + 1 {
+        if i < text.len() && text[i] != '\n' { continue }
+        if start > 0 { done.push('\n') }
+        if !stem_text(text[start..i], mut done) { return -2 }
+        start = i + 1
+    }
+    copy_out(done, mut out)
+}
+
+priv fn stemmed(word: str) -> Vec<u8> { let out: Vec<u8> = []; assert stem_text(word, mut out); out }
+
+test "known stems" {
+    for (word, short) in [("running", "run"), ("generously", "generous"), ("happily", "happili"), ("national", "nation"),
+        ("relational", "relat"), ("hopping", "hop"), ("hoping", "hope"), ("ties", "tie"), ("cries", "cri"),
+        ("consistency", "consist"), ("dying", "die"), ("succeed", "succeed"), ("agreed", "agre")] {
+        assert stemmed(word) == std.bytes.of_str(short)
+    }
+}
+
+test "exceptions and short words" {
+    assert stemmed("skies") == b"sky"
+    assert stemmed("news") == b"news"
+    assert stemmed("is") == b"is"
+    assert stemmed("") == b""
+    assert stemmed("'") == b"'"
+}
+
+test "letters outside ASCII" {
+    assert stemmed("naïvely") == std.bytes.of_str("naïv")
+    assert stemmed("cafés") == std.bytes.of_str("café")
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "mor_convertdate"
+    ffi: Ffi { symbols: ["convertdate_*"] }
+}

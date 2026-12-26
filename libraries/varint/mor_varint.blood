@@ -1,0 +1,127 @@
+/// Variable-length whole numbers (LEB128, as in Protocol Buffers), after the Python library varint.
+namespace mor_varint
+
+/// The bytes of a number below 2^56, packed into one integer with the first byte lowest.
+fn pack(number: u64) -> u64 {
+    let x = number
+    let out: u64 = 0
+    let shift: u64 = 0
+    while x > 127 {
+        out = out | (((x & 127) | 128) << shift)
+        x = x >> 7
+        shift += 8
+    }
+    out | (x << shift)
+}
+
+/// The bytes of a number given as little-endian bytes.
+fn encode(number: [u8]) -> Vec<u8> {
+    let used = number.len()
+    while used > 0 && number[used - 1] == 0 { used -= 1 }
+    let out: Vec<u8> = Vec.with_capacity<u8>(used * 8 / 7 + 2)
+    let bits: u64 = 0
+    let n: u64 = 0
+    for i in 0..used {
+        bits = bits | (number[i].to_u64() << n)
+        n += 8
+        while n >= 7 {
+            out.push(((bits & 127) | 128).to_u8())
+            bits = bits >> 7
+            n -= 7
+        }
+    }
+    if n > 0 { out.push(((bits & 127) | 128).to_u8()) }
+    while out.len() > 1 && out[out.len() - 1] == 128 { out.truncate(out.len() - 1) }
+    if out.len() == 0 { out.push(0) }
+    out[out.len() - 1] = out[out.len() - 1] & 127
+    out
+}
+
+/// The number at the start of the bytes, or -1 if they end too early, or -3 if it needs more than 63 bits.
+fn decode_small(data: [u8]) -> i64 {
+    let result: u64 = 0
+    for i in 0..data.len() {
+        if i == 9 { return -3 }
+        let byte = data[i].to_u64()
+        result = result | ((byte & 127) << (7 * i))
+        if byte < 128 { return result.to_i64() }
+    }
+    -1
+}
+
+/// The number at the start of the bytes, as little-endian bytes.
+fn decode(data: [u8]) -> Option<Vec<u8>> {
+    let out: Vec<u8> = []
+    let bits: u64 = 0
+    let n: u64 = 0
+    for byte in data {
+        bits = bits | ((byte & 127).to_u64() << n)
+        n += 7
+        if n >= 8 {
+            out.push((bits & 255).to_u8())
+            bits = bits >> 8
+            n -= 8
+        }
+        if byte < 128 {
+            out.push(bits.to_u8())
+            return .Some(out)
+        }
+    }
+    .None
+}
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+@export("varint_pack")
+pub fn export_pack(number: u64) -> u64 { pack(number) }
+
+@export("varint_encode")
+pub fn export_encode(number: [u8], mut out: [u8]) -> i64 { copy_out(encode(number), mut out) }
+
+@export("varint_decode_small")
+pub fn export_decode_small(data: [u8]) -> i64 { decode_small(data) }
+
+@export("varint_decode")
+pub fn export_decode(data: [u8], mut out: [u8]) -> i64 {
+    match decode(data) { .Some(v) => copy_out(v, mut out), .None => -1 }
+}
+
+test "the example of Protocol Buffers" {
+    // 150 is written as 96 01.
+    assert pack(150) == 0x0196
+    assert encode(b"\x96") == b"\x96\x01"
+    assert decode_small(b"\x96\x01") == 150
+}
+
+test "borders" {
+    assert pack(0) == 0
+    assert pack(127) == 127
+    assert pack(128) == 0x0180
+    assert pack(72057594037927935) == 0x7fffffffffffffff
+    assert encode(b"") == b"\0"
+    assert encode(b"\0") == b"\0"
+    // 2^64
+    assert encode(b"\0\0\0\0\0\0\0\0\x01") == b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x02"
+}
+
+test "round trip" {
+    let number: Vec<u8> = [1]
+    for i in 0..100u64 {
+        let .Some(back) = decode(encode(number)) else { assert false; return }
+        while back.len() > number.len() {
+            assert back[back.len() - 1] == 0
+            back.truncate(back.len() - 1)
+        }
+        assert back == number
+        number.push((i * 37 % 255 + 1).to_u8())
+    }
+}
+
+test "refuses bytes that end too early" {
+    assert decode_small(b"") == -1
+    assert decode_small(b"\x80") == -1
+    assert decode(b"\x80\xff").is_none()
+}

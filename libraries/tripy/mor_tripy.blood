@@ -1,0 +1,139 @@
+/// Triangles for a polygon by cutting off ears, after the Python library tripy.
+namespace mor_tripy
+
+@derive(Copy) pub struct Point { x: f64, y: f64, id: u64 }
+
+/// The square root of the smallest step at 1.0, as in the original.
+priv const NEAR: f64 = 0.000000014901161193847656
+
+priv fn at(a: Point, b: Point) -> bool { a.x == b.x && a.y == b.y }
+
+priv fn area(a: Point, b: Point, c: Point) -> f64 {
+    ((a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y)) / 2.0).abs()
+}
+
+priv fn is_ear(a: Point, b: Point, c: Point, polygon: [Point]) -> bool {
+    if !(a.x * (c.y - b.y) + b.x * (a.y - c.y) + c.x * (b.y - a.y) < 0.0) { return false }
+    let whole = area(a, b, c)
+    if !(whole > 0.0) { return false }
+    for p in polygon {
+        if at(p, a) || at(p, b) || at(p, c) { continue }
+        if (whole - (area(p, b, c) + area(p, a, c) + area(p, a, b))).abs() < NEAR { return false }
+    }
+    true
+}
+
+priv fn clockwise(polygon: [Point]) -> bool {
+    let s: f64 = 0.0
+    for i in 0..polygon.len() {
+        let p = polygon[i]
+        let q = polygon[(i + 1) % polygon.len()]
+        s = s + (q.x - p.x) * (q.y + p.y)
+    }
+    s > 0.0
+}
+
+priv fn position(points: [Point], from: u64, p: Point) -> u64 {
+    for i in from..points.len() { if at(points[i], p) { return i } }
+    points.len()
+}
+
+/// Numbers of the corners, three for each triangle.
+fn earclip(corners: [f64]) -> Vec<u64> {
+    let polygon: Vec<Point> = []
+    for i in 0..corners.len() / 2 { polygon.push(Point { x: corners[2 * i], y: corners[2 * i + 1], id: i }) }
+    if clockwise(polygon) { polygon.reverse() }
+    let count = polygon.len()
+    let ears: Vec<Point> = []
+    let first: u64 = 0
+    let out: Vec<u64> = []
+    for i in 0..count {
+        let p = polygon[i]
+        if is_ear(polygon[(i + count - 1) % count], p, polygon[(i + 1) % count], polygon) { ears.push(p) }
+    }
+    while first < ears.len() && count >= 3 {
+        let ear = ears[first]
+        first += 1
+        let i = position(polygon, 0, ear)
+        let before = polygon[(i + count - 1) % count]
+        let after = polygon[(i + 1) % count]
+        // Moves the rest down by one, so the order stays.
+        for k in i + 1..count { polygon[k - 1] = polygon[k] }
+        count -= 1
+        polygon.truncate(count)
+        out.push(before.id)
+        out.push(ear.id)
+        out.push(after.id)
+        if count > 3 {
+            // `i` still counts from the longer polygon here, as in the original.
+            let two_before = polygon[if i >= 2 { i - 2 } else { count + i - 2 }]
+            let two_after = polygon[(i + 1) % count]
+            for k in 0..2u64 {
+                let p = if k == 0 { before } else { after }
+                let yes = if k == 0 { is_ear(two_before, before, after, polygon) }
+                    else { is_ear(before, after, two_after, polygon) }
+                let known = position(ears, first, p)
+                if yes {
+                    if known == ears.len() { ears.push(p) }
+                } else if known < ears.len() {
+                    for m in known + 1..ears.len() { ears[m - 1] = ears[m] }
+                    ears.truncate(ears.len() - 1)
+                }
+            }
+        }
+    }
+    out
+}
+
+@export("tripy_earclip")
+pub fn export_earclip(corners: [f64], mut out: [u64]) -> i64 {
+    let ids = earclip(corners)
+    let _ = std.slice.copy_from<u64>(mut out, ids)
+    ids.len().to_i64()
+}
+
+/// The area of triangles, six numbers for each, with the stable form of Heron's formula.
+@export("tripy_total_area")
+pub fn export_total_area(points: [f64]) -> f64 {
+    let total: f64 = 0.0
+    for t in 0..points.len() / 6 {
+        let sides: [f64; 3] = [0.0; 3]
+        for i in 0..3u64 {
+            let j = (i + 1) % 3
+            let dx = points[6 * t + 2 * j] - points[6 * t + 2 * i]
+            let dy = points[6 * t + 2 * j + 1] - points[6 * t + 2 * i + 1]
+            sides[i] = (dx * dx + dy * dy).sqrt()
+        }
+        for (i, j) in [(0u64, 1u64), (1, 2), (0, 1)] {
+            if sides[i] > sides[j] {
+                let x = sides[i]
+                sides[i] = sides[j]
+                sides[j] = x
+            }
+        }
+        let (c, b, a) = (sides[0], sides[1], sides[2])
+        total = total + 0.25 * ((a + (b + c)) * (c - (a - b)) * (c + (a - b)) * (a + (b - c))).abs().sqrt()
+    }
+    total
+}
+
+test "a square on its corner" {
+    // The triangles from the original's documentation.
+    let ids = earclip([0.0, 1.0, -1.0, 0.0, 0.0, -1.0, 1.0, 0.0])
+    assert ids == [3, 0, 1, 3, 1, 2]
+}
+
+test "a corner that points inward is no ear" {
+    let ids = earclip([0.0, 0.0, 4.0, 0.0, 1.0, 1.0, 0.0, 4.0])
+    assert ids.len() == 6
+}
+
+test "too few points, and points on a line" {
+    assert earclip([]).len() == 0
+    assert earclip([0.0, 0.0, 1.0, 1.0]).len() == 0
+    assert earclip([0.0, 0.0, 1.0, 1.0, 2.0, 2.0]).len() == 0
+}
+
+test "area of a triangle" {
+    assert export_total_area([0.0, 0.0, 3.0, 0.0, 0.0, 4.0]) == 6.0
+}

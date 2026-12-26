@@ -1,0 +1,4 @@
+Package {
+    name: "mor_braceexpand"
+    ffi: Ffi { symbols: ["braceexpand_*"] }
+}

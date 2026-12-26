@@ -1,0 +1,4 @@
+Package {
+    name: "mor_detecta"
+    ffi: Ffi { symbols: ["detecta_*"] }
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "mor_subword_nmt"
+    ffi: Ffi { symbols: ["subword_*"] }
+}

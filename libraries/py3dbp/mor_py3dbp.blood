@@ -1,0 +1,225 @@
+/// Packing boxes into bins, after the Python library py3dbp. The original counts in Decimal numbers with a fixed number
+/// of decimals. Here they are whole numbers of the smallest unit, so all sums and comparisons are exact too.
+namespace mor_py3dbp
+
+/// `whole` has a bit for each axis where the position is a Decimal in Python. The others are still the 0 of the start.
+@derive(Copy) priv struct Item { size: [i64; 3], weight: i64, rotation: u64, whole: i64, at: [i64; 3] }
+
+priv const FIELDS: u64 = 9
+priv const BIN_FIELDS: u64 = 4
+/// Which of width, height and depth goes to each axis, for the six rotations.
+priv const TURNS: [[u64; 3]; 6] = [[0, 1, 2], [1, 0, 2], [1, 2, 0], [2, 1, 0], [2, 0, 1], [0, 2, 1]]
+
+priv fn turned(item: Item, rotation: u64) -> [i64; 3] {
+    let t = TURNS[rotation]
+    [item.size[t[0]], item.size[t[1]], item.size[t[2]]]
+}
+
+/// A volume in units of the last decimal: `high` * 2^32 + `low`, and the sign.
+@derive(Copy) priv struct Volume { negative: bool, high: u64, low: u64 }
+
+priv fn short_div(mut limbs: [u64], by: u64) -> u64 {
+    let rest: u64 = 0
+    for i in 0..limbs.len() {
+        let x = (rest << 32) | limbs[i]
+        limbs[i] = x / by
+        rest = x % by
+    }
+    rest
+}
+
+/// The product of three sizes below 2^31, rounded to one `unit` squared, half to even. `unit` is a power of ten up to 10^9.
+priv fn volume(size: [i64; 3], unit: u64) -> Volume {
+    let a = size[0].abs().to_u64() * size[1].abs().to_u64()
+    let c = size[2].abs().to_u64()
+    let low = (a & 0xffffffff) * c
+    let high = (a >> 32) * c + (low >> 32)
+    let limbs: [u64; 3] = [high >> 32, high & 0xffffffff, low & 0xffffffff]
+    let r1 = short_div(mut limbs, unit)
+    let r2 = short_div(mut limbs, unit)
+    let rest = r2 * unit + r1
+    let half = unit * unit / 2
+    let top = (limbs[0] << 32) | limbs[1]
+    let bottom = limbs[2]
+    if unit > 1 && (rest > half || (rest == half && bottom % 2 == 1)) { bottom += 1 }
+    if bottom >> 32 != 0 {
+        bottom = 0
+        top += 1
+    }
+    let minus = ((size[0] < 0) != (size[1] < 0)) != (size[2] < 0)
+    Volume { negative: minus && (top | bottom) != 0, high: top, low: bottom }
+}
+
+priv fn compare(a: Volume, b: Volume) -> Ordering {
+    if a.negative != b.negative { return if a.negative { .Less } else { .Greater } }
+    let up = if a.high != b.high { a.high.cmp(b.high) } else { a.low.cmp(b.low) }
+    if a.negative { up.reverse() } else { up }
+}
+
+/// Sorts numbers of boxes by their volume. Equal ones keep their order, also with the largest first.
+priv fn sort_by_volume(mut order: [u32], volumes: [Volume], largest_first: bool) {
+    std.slice.sort_by(mut order) { (a: u32, b: u32) -> Ordering =>
+        if largest_first { compare(volumes[b], volumes[a]) } else { compare(volumes[a], volumes[b]) }
+    }
+}
+
+priv struct Bin { size: [i64; 3], most: i64, weight: i64, held: Vec<u32> }
+
+/// Tries the six rotations at `pivot`. A box that is too heavy keeps the pivot, as in the original.
+priv fn put(mut items: [Item], mut bin: Bin, n: u32, pivot: [i64; 3], whole: i64) -> bool {
+    let item = items[n]
+    let before = (item.at, item.whole)
+    item.at = pivot
+    item.whole = whole
+    for r in 0..6u64 {
+        item.rotation = r
+        let d = turned(item, r)
+        if bin.size[0] < pivot[0] + d[0] || bin.size[1] < pivot[1] + d[1] || bin.size[2] < pivot[2] + d[2] { continue }
+        // The box itself may be in the bin already, so it has to have its new place now.
+        items[n] = item
+        let x = 2 * pivot[0] + d[0]
+        let y = 2 * pivot[1] + d[1]
+        let z = 2 * pivot[2] + d[2]
+        for other in bin.held {
+            let o = items[other]
+            let e = turned(o, o.rotation)
+            if (x - 2 * o.at[0] - e[0]).abs() < d[0] + e[0] && (y - 2 * o.at[1] - e[1]).abs() < d[1] + e[1]
+                && (z - 2 * o.at[2] - e[2]).abs() < d[2] + e[2] {
+                items[n].at = before.0
+                items[n].whole = before.1
+                return false
+            }
+        }
+        if bin.weight + item.weight > bin.most { return false }
+        bin.weight += item.weight
+        bin.held.push(n)
+        return true
+    }
+    items[n].rotation = 5
+    false
+}
+
+priv fn place(mut items: [Item], mut bin: Bin, n: u32) -> bool {
+    if bin.held.len() == 0 { return put(mut items, mut bin, n, [0, 0, 0], 0) }
+    for axis in 0..3u64 {
+        for k in 0..bin.held.len() {
+            let other = items[bin.held[k]]
+            let pivot = other.at
+            pivot[axis] += turned(other, other.rotation)[axis]
+            if put(mut items, mut bin, n, pivot, other.whole | (1i64 << axis.to_i64())) { return true }
+        }
+    }
+    false
+}
+
+/// `rows` has 9 numbers for each box: three sizes, weight, rotation, `whole` and the position. `bins` has three sizes and
+/// the weight limit of each bin. `order` and `bin_order` are the boxes and bins to use, and get sorted. `held` lists the
+/// boxes that are in the bins already, with `held_len` for each bin.
+/// `log` gets, for each bin in order, how many boxes were tried, and then twice the number of each box, plus one if it is in.
+/// Returns how many numbers of `order` are left, or -1 if a box to hand out is not in the list.
+fn pack(
+    mut rows: [i64], bins: [i64], mut order: [u32], mut bin_order: [u32], held: [u32], held_len: [u32], unit: u64,
+    largest_first: bool, hand_out: bool, mut log: [u32],
+) -> i64 {
+    let items: Vec<Item> = []
+    let volumes: Vec<Volume> = []
+    for i in 0..rows.len() / FIELDS {
+        let r: [i64] = rows[i * FIELDS..(i + 1) * FIELDS]
+        let size: [i64; 3] = [r[0], r[1], r[2]]
+        items.push(Item { size, weight: r[3], rotation: r[4].to_u64(), whole: r[5], at: [r[6], r[7], r[8]] })
+        volumes.push(volume(size, unit))
+    }
+    let boxes: Vec<Bin> = []
+    let bin_volumes: Vec<Volume> = []
+    let from: u64 = 0
+    for i in 0..bins.len() / BIN_FIELDS {
+        let b: [i64] = bins[i * BIN_FIELDS..(i + 1) * BIN_FIELDS]
+        let size: [i64; 3] = [b[0], b[1], b[2]]
+        let inside: Vec<u32> = []
+        let weight: i64 = 0
+        for k in from..from + held_len[i].to_u64() {
+            inside.push(held[k])
+            weight += items[held[k]].weight
+        }
+        from += held_len[i].to_u64()
+        boxes.push(Bin { size, most: b[3], weight, held: inside })
+        bin_volumes.push(volume(size, unit))
+    }
+    sort_by_volume(mut order, volumes, largest_first)
+    sort_by_volume(mut bin_order, bin_volumes, largest_first)
+    let left = order.len()
+    let used: u64 = 0
+    for b in bin_order {
+        log[used] = left.to_u32()
+        used += 1
+        for i in 0..left {
+            let n = order[i]
+            let fits = place(mut items, mut boxes[b], n)
+            log[used] = n * 2 + (if fits { 1 } else { 0 })
+            used += 1
+        }
+        if hand_out {
+            for n in boxes[b].held {
+                let at: u64 = 0
+                while at < left && order[at] != n { at += 1 }
+                if at == left { return -1 }
+                for k in at + 1..left { order[k - 1] = order[k] }
+                left -= 1
+            }
+        }
+    }
+    for i in 0..items.len() {
+        let item = items[i]
+        rows[i * FIELDS + 4] = item.rotation.to_i64()
+        rows[i * FIELDS + 5] = item.whole
+        for a in 0..3u64 { rows[i * FIELDS + 6 + a] = item.at[a] }
+    }
+    left.to_i64()
+}
+
+@export("py3dbp_pack")
+pub fn export_pack(
+    mut rows: [i64], bins: [i64], mut order: [u32], mut bin_order: [u32], held: [u32], held_len: [u32], unit: u64,
+    largest_first: bool, hand_out: bool, mut log: [u32],
+) -> i64 {
+    pack(mut rows, bins, mut order, mut bin_order, held, held_len, unit, largest_first, hand_out, mut log)
+}
+
+test "volumes round half to even" {
+    let v = volume([1500, 1000, 1001], 1000) // 1.5015, which is between 1.501 and 1.502
+    assert v.low == 1502
+    assert volume([500, 1000, 1001], 1000).low == 500 // 0.5005
+    assert volume([2147483647, 2147483647, 2147483647], 1).high == 2305843005992468481
+    assert volume([-2, 3, 4], 1).negative && volume([-2, 3, 4], 1).low == 24
+    assert compare(volume([-2, 3, 4], 1), volume([1, 1, 1], 1)) is .Less
+}
+
+test "the example of the original" {
+    // Bins and boxes of its README, in thousandths. Seven bins, nine powders.
+    let bins: Vec<i64> = [11500, 6125, 250, 10000, 11500, 6125, 750, 15000, 12000, 9000, 10000, 60000, 12000, 9000, 10000, 70000]
+    let rows: Vec<i64> = []
+    for w in [50000i64, 50000, 50000, 200000, 200000, 200000, 300000, 300000, 300000] { rows.append_copy([3937, 1968, 1968, w, 0, 0, 0, 0, 0]) }
+    let heavy: Vec<i64> = [11500, 6125, 250, 500000, 11500, 6125, 750, 60000]
+    let order: Vec<u32> = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+    let bin_order: Vec<u32> = [0, 1]
+    let log: Vec<u32> = Vec.filled<u32>(20, 0)
+    let none: Vec<u32> = []
+    assert pack(mut rows, heavy, mut order, mut bin_order, none, [0u32, 0], 1000, false, false, mut log) == 9
+    for i in 0..9u64 { assert log[1 + i] == i.to_u32() * 2 } // too flat for the powder
+    // The large bin takes one of 50 and no more, because 100 is over its limit.
+    let one: Vec<u32> = [3]
+    assert pack(mut rows, bins, mut order, mut one, none, [0u32, 0, 0, 0], 1000, false, false, mut log) == 9
+    assert log[1] == 1 && log[2] == 2 && log[4] == 6
+}
+
+test "boxes next to each other" {
+    // A bin of 2 x 1 x 1 takes two cubes of 1, and the third stays out.
+    let rows: Vec<i64> = [1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0]
+    let order: Vec<u32> = [0, 1, 2]
+    let bin_order: Vec<u32> = [0]
+    let log: Vec<u32> = Vec.filled<u32>(4, 0)
+    let none: Vec<u32> = []
+    assert pack(mut rows, [2i64, 1, 1, 9], mut order, mut bin_order, none, [0u32], 1, false, true, mut log) == 1
+    assert log == [3u32, 1, 3, 4]
+    assert order[0] == 2 && rows[9 + 6] == 1 && rows[9 + 5] == 1
+}

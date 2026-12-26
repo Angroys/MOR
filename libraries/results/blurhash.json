@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.3560187826086957,
+    "high": 23.95783453326153,
+    "low": 21.241893226787408,
+    "original_ms": 7.890504,
+    "speedup": 22.163167746889755,
+    "task": "Encode a 32 x 32 image, 4 x 4 components"
+   },
+   {
+    "blood_ms": 0.28980403571428576,
+    "high": 35.99523943747056,
+    "low": 15.83116194790487,
+    "original_ms": 9.98494,
+    "speedup": 34.45410956886753,
+    "task": "Decode to 32 x 32 pixels"
+   },
+   {
+    "blood_ms": 0.004236300298062593,
+    "high": 1.1355887564523517,
+    "low": 0.9887044337708752,
+    "original_ms": 0.00440629534109817,
+    "speedup": 1.0401281852264632,
+    "task": "Decode to 1 pixel, 1 component"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.1.5"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 263,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 263,
+  "failed": 0,
+  "refused": 0
+ }
+}

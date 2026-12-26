@@ -1,0 +1,4 @@
+Package {
+    name: "mor_colorthief"
+    ffi: Ffi { symbols: ["colorthief_*"] }
+}

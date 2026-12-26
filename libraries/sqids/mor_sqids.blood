@@ -1,0 +1,231 @@
+/// Short text for numbers, after the Python library sqids.
+namespace mor_sqids
+
+/// The default blocklist of sqids (MIT license), one word before each `|`.
+priv const WORDS: str = "0rgasm|1d10t|1d1ot|1di0t|1diot|1eccacu10|1eccacu1o|1eccacul0|1eccaculo|1mbec11e|1mbec1le|1mbeci1e|1mbecile|a11upat0|a11upato|a1lupat0|a1lupato|aand|ah01e|ah0le|aho1e|ahole|al1upat0|al1upato|allupat0|allupato|ana1|ana1e|anal|anale|anus|arrapat0|arrapato|arsch|arse|ass|b00b|b00be|b01ata|b0ceta|b0iata|b0ob|b0obe|b0sta|b1tch|b1te|b1tte|ba1atkar|balatkar|bastard0|bastardo|batt0na|battona|bitch|bite|bitte|bo0b|bo0be|bo1ata|boceta|boiata|boob|boobe|bosta|bran1age|bran1er|bran1ette|bran1eur|bran1euse|branlage|branler|branlette|branleur|branleuse|c0ck|c0g110ne|c0g11one|c0g1i0ne|c0g1ione|c0gl10ne|c0gl1one|c0gli0ne|c0glione|c0na|c0nnard|c0nnasse|c0nne|c0u111es|c0u11les|c0u1l1es|c0u1lles|c0ui11es|c0ui1les|c0uil1es|c0uilles|c11t|c11t0|c11to|c1it|c1it0|c1ito|cabr0n|cabra0|cabrao|cabron|caca|cacca|cacete|cagante|cagar|cagare|cagna|cara1h0|cara1ho|caracu10|caracu1o|caracul0|caraculo|caralh0|caralho|cazz0|cazz1mma|cazzata|cazzimma|cazzo|ch00t1a|ch00t1ya|ch00tia|ch00tiya|ch0d|ch0ot1a|ch0ot1ya|ch0otia|ch0otiya|ch1asse|ch1avata|ch1er|ch1ng0|ch1ngadaz0s|ch1ngadazos|ch1ngader1ta|ch1ngaderita|ch1ngar|ch1ngo|ch1ngues|ch1nk|chatte|chiasse|chiavata|chier|ching0|chingadaz0s|chingadazos|chingader1ta|chingaderita|chingar|chingo|chingues|chink|cho0t1a|cho0t1ya|cho0tia|cho0tiya|chod|choot1a|choot1ya|chootia|chootiya|cl1t|cl1t0|cl1to|clit|clit0|clito|cock|cog110ne|cog11one|cog1i0ne|cog1ione|cogl10ne|cogl1one|cogli0ne|coglione|cona|connard|connasse|conne|cou111es|cou11les|cou1l1es|cou1lles|coui11es|coui1les|couil1es|couilles|cracker|crap|cu10|cu1att0ne|cu1attone|cu1er0|cu1ero|cu1o|cul0|culatt0ne|culattone|culer0|culero|culo|cum|cunt|d11d0|d11do|d1ck|d1ld0|d1ldo|damn|de1ch|deich|depp|di1d0|di1do|dick|dild0|dildo|dyke|encu1e|encule|enema|enf01re|enf0ire|enfo1re|enfoire|estup1d0|estup1do|estupid0|estupido|etr0n|etron|f0da|f0der|f0ttere|f0tters1|f0ttersi|f0tze|f0utre|f1ca|f1cker|f1ga|fag|fica|ficker|figa|foda|foder|fottere|fotters1|fottersi|fotze|foutre|fr0c10|fr0c1o|fr0ci0|fr0cio|fr0sc10|fr0sc1o|fr0sci0|fr0scio|froc10|froc1o|froci0|frocio|frosc10|frosc1o|frosci0|froscio|fuck|g00|g0o|g0u1ne|g0uine|gandu|go0|goo|gou1ne|gouine|gr0gnasse|grognasse|haram1|harami|haramzade|hund1n|hundin|id10t|id1ot|idi0t|idiot|imbec11e|imbec1le|imbeci1e|imbecile|j1zz|jerk|jizz|k1ke|kam1ne|kamine|kike|leccacu10|leccacu1o|leccacul0|leccaculo|m1erda|m1gn0tta|m1gnotta|m1nch1a|m1nchia|m1st|mam0n|mamahuev0|mamahuevo|mamon|masturbat10n|masturbat1on|masturbate|masturbati0n|masturbation|merd0s0|merd0so|merda|merde|merdos0|merdoso|mierda|mign0tta|mignotta|minch1a|minchia|mist|musch1|muschi|n1gger|neger|negr0|negre|negro|nerch1a|nerchia|nigger|orgasm|p00p|p011a|p01la|p0l1a|p0lla|p0mp1n0|p0mp1no|p0mpin0|p0mpino|p0op|p0rca|p0rn|p0rra|p0uff1asse|p0uffiasse|p1p1|p1pi|p1r1a|p1rla|p1sc10|p1sc1o|p1sci0|p1scio|p1sser|pa11e|pa1le|pal1e|palle|pane1e1r0|pane1e1ro|pane1eir0|pane1eiro|panele1r0|panele1ro|paneleir0|paneleiro|patakha|pec0r1na|pec0rina|pecor1na|pecorina|pen1s|pendej0|pendejo|penis|pip1|pipi|pir1a|pirla|pisc10|pisc1o|pisci0|piscio|pisser|po0p|po11a|po1la|pol1a|polla|pomp1n0|pomp1no|pompin0|pompino|poop|porca|porn|porra|pouff1asse|pouffiasse|pr1ck|prick|pussy|put1za|puta|puta1n|putain|pute|putiza|puttana|queca|r0mp1ba11e|r0mp1ba1le|r0mp1bal1e|r0mp1balle|r0mpiba11e|r0mpiba1le|r0mpibal1e|r0mpiballe|rand1|randi|rape|recch10ne|recch1one|recchi0ne|recchione|retard|romp1ba11e|romp1ba1le|romp1bal1e|romp1balle|rompiba11e|rompiba1le|rompibal1e|rompiballe|ruff1an0|ruff1ano|ruffian0|ruffiano|s1ut|sa10pe|sa1aud|sa1ope|sacanagem|sal0pe|salaud|salope|saugnapf|sb0rr0ne|sb0rra|sb0rrone|sbattere|sbatters1|sbattersi|sborr0ne|sborra|sborrone|sc0pare|sc0pata|sch1ampe|sche1se|sche1sse|scheise|scheisse|schlampe|schwachs1nn1g|schwachs1nnig|schwachsinn1g|schwachsinnig|schwanz|scopare|scopata|sexy|sh1t|shit|slut|sp0mp1nare|sp0mpinare|spomp1nare|spompinare|str0nz0|str0nza|str0nzo|stronz0|stronza|stronzo|stup1d|stupid|succh1am1|succh1ami|succhiam1|succhiami|sucker|t0pa|tapette|test1c1e|test1cle|testic1e|testicle|tette|topa|tr01a|tr0ia|tr0mbare|tr1ng1er|tr1ngler|tring1er|tringler|tro1a|troia|trombare|turd|twat|vaffancu10|vaffancu1o|vaffancul0|vaffanculo|vag1na|vagina|verdammt|verga|w1chsen|wank|wichsen|x0ch0ta|x0chota|xana|xoch0ta|xochota|z0cc01a|z0cc0la|z0cco1a|z0ccola|z1z1|z1zi|ziz1|zizi|zocc01a|zocc0la|zocco1a|zoccola|"
+
+priv const EXACT: u8 = 1
+priv const AT_ENDS: u8 = 2
+priv const ANYWHERE: u8 = 3
+priv const END: u8 = 255
+
+priv fn has(list: [u8], c: u8) -> bool { std.bytes.find_byte(list, 0, list.len(), c) < list.len() }
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// The words that matter for `alphabet`: a kind, the length in two bytes, then the word.
+/// Words are in lower case, with `sep` after each, and shorter than 65,536 characters.
+fn prepare(alphabet: [u8], words: [u8], sep: u8) -> Vec<u8> {
+    let known: [bool; 256] = [false; 256]
+    for c in alphabet { known[lower(c).to_u64()] = true }
+    let out: Vec<u8> = Vec.with_capacity<u8>(words.len() + words.len() / 3)
+    let start: u64 = 0
+    while start < words.len() {
+        let end = std.bytes.find_byte(words, start, words.len(), sep)
+        let word = words[start..end]
+        start = end + 1
+        let usable = word.len() >= 3 && word.len() < 65536
+        let digits = false
+        for c in word {
+            if !known[c.to_u64()] { usable = false }
+            if is_digit(c) { digits = true }
+        }
+        if usable {
+            out.push(if word.len() == 3 { EXACT } else if digits { AT_ENDS } else { ANYWHERE })
+            out.push_u16_le(word.len().to_u16())
+            out.push_bytes(word)
+        }
+    }
+    out
+}
+
+priv fn matches_at(text: [u8], at: u64, word: [u8]) -> bool {
+    if word.len() > text.len() - at { return false }
+    for i in 0..word.len() { if text[at + i] != word[i] { return false } }
+    true
+}
+
+/// `blocked` comes from `prepare`.
+fn is_blocked(id: [u8], blocked: [u8]) -> bool {
+    let text: Vec<u8> = [lower(c) for c in id]
+    let n = text.len()
+    let present: [bool; 256] = [false; 256]
+    for c in text { present[c.to_u64()] = true }
+    let at: u64 = 0
+    while at < blocked.len() {
+        let kind = blocked[at]
+        let size = blocked[at + 1].to_u64() + blocked[at + 2].to_u64() * 256
+        let start = at + 3
+        at = start + size
+        if size > n || !present[blocked[start].to_u64()] { continue }
+        let word = blocked[start..at]
+        if kind == EXACT {
+            if n == 3 && matches_at(text, 0, word) { return true }
+        } else if n > 3 {
+            if kind == AT_ENDS {
+                if matches_at(text, 0, word) || matches_at(text, n - word.len(), word) { return true }
+            } else {
+                for i in 0..n - word.len() + 1 { if matches_at(text, i, word) { return true } }
+            }
+        }
+    }
+    false
+}
+
+fn shuffle(mut chars: [u8]) {
+    let n = chars.len()
+    let i: u64 = 0
+    let j = n - 1
+    while j > 0 {
+        let r = (i * j + chars[i].to_u64() + chars[j].to_u64()) % n
+        std.slice.swap(mut chars, i, r)
+        i += 1
+        j -= 1
+    }
+}
+
+/// `alphabet`, turned to start at `offset` and then reversed.
+priv fn turned(alphabet: [u8], offset: u64) -> Vec<u8> {
+    let n = alphabet.len()
+    [alphabet[(offset + n - 1 - i) % n] for i in 0..n]
+}
+
+/// `alphabet` is already shuffled. `.None` if every attempt gives a blocked word.
+fn encode(numbers: [u64], alphabet: [u8], min_length: u64, blocked: [u8]) -> Option<Vec<u8>> {
+    let n = alphabet.len()
+    let base = n - 1
+    let sum = numbers.len()
+    for i in 0..numbers.len() { sum += alphabet[numbers[i] % n].to_u64() + i }
+    for attempt in 0..n + 1 {
+        let offset = (sum + attempt) % n
+        let chars = turned(alphabet, offset)
+        let out: Vec<u8> = [alphabet[offset]]
+        let digits: [u8; 64] = [0; 64]
+        for i in 0..numbers.len() {
+            let x = numbers[i]
+            let used: u64 = 0
+            while true {
+                digits[used] = chars[1 + x % base]
+                used += 1
+                x = x / base
+                if x == 0 { break }
+            }
+            while used > 0 {
+                used -= 1
+                out.push(digits[used])
+            }
+            if i + 1 < numbers.len() {
+                out.push(chars[0])
+                shuffle(mut chars)
+            }
+        }
+        if min_length > out.len() {
+            out.push(chars[0])
+            while min_length > out.len() {
+                shuffle(mut chars)
+                let take = std.num.min(min_length - out.len(), n)
+                out.push_bytes(chars[0..take])
+            }
+        }
+        if out.len() < 3 || !is_blocked(out, blocked) { return .Some(out) }
+    }
+    .None
+}
+
+enum Decoded { Numbers { list: Vec<u64> }, TooLarge }
+
+fn decode(id: [u8], alphabet: [u8]) -> Decoded {
+    let numbers: Vec<u64> = []
+    if id.len() == 0 { return .Numbers { list: numbers } }
+    for c in id { if !has(alphabet, c) { return .Numbers { list: numbers } } }
+    let n = alphabet.len()
+    let chars = turned(alphabet, std.bytes.find_byte(alphabet, 0, n, id[0]))
+    let start: u64 = 1
+    let large = false
+    while start < id.len() {
+        let end = std.bytes.find_byte(id, start, id.len(), chars[0])
+        if end == start { break }
+        let x: u64 = 0
+        for c in id[start..end] {
+            let digit = std.bytes.find_byte(chars, 0, n, c) - 1
+            let wide = std.u64.mul_wide(x, n - 1)
+            if wide.hi != 0 || wide.lo > std.u64.MAX - digit {
+                large = true
+                break
+            }
+            x = wide.lo + digit
+        }
+        numbers.push(x)
+        if end < id.len() { shuffle(mut chars) }
+        start = end + 1
+    }
+    if large { .TooLarge } else { .Numbers { list: numbers } }
+}
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+/// The shuffled alphabet, then the blocked words. `words` has a byte 255 after each word.
+@export("sqids_prepare")
+pub fn export_prepare(alphabet: [u8], words: [u8], defaults: bool, mut out: [u8]) -> i64 {
+    let all: Vec<u8> = alphabet.to_vec()
+    shuffle(mut all)
+    let blocked = if defaults { prepare(alphabet, WORDS, '|') } else { prepare(alphabet, words, END) }
+    all.push_bytes(blocked)
+    copy_out(all, mut out)
+}
+
+@export("sqids_encode")
+pub fn export_encode(alphabet: [u8], blocked: [u8], min_length: u64, numbers: [u64], mut out: [u8]) -> i64 {
+    for x in numbers { if x >> 63 != 0 { return -1 } }
+    match encode(numbers, alphabet, min_length, blocked) { .Some(v) => copy_out(v, mut out), .None => -1 }
+}
+
+/// The numbers as u64 in little endian, or -2 if one is above 64 bits.
+@export("sqids_decode")
+pub fn export_decode(id: [u8], alphabet: [u8], mut out: [u8]) -> i64 {
+    match decode(id, alphabet) {
+        .Numbers(list) => {
+            let all: Vec<u8> = Vec.with_capacity<u8>(list.len() * 8)
+            for x in list { all.push_u64_le(x) }
+            copy_out(all, mut out)
+        }
+        .TooLarge => -2
+    }
+}
+
+priv const LETTERS: [u8; 62] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+priv fn shuffled() -> Vec<u8> {
+    let v: Vec<u8> = LETTERS.to_vec()
+    shuffle(mut v)
+    v
+}
+
+test "known values" {
+    let blocked = prepare(LETTERS, WORDS, '|')
+    let .Some(a) = encode([1, 2, 3], shuffled(), 0, blocked) else { assert false; return }
+    assert a == b"86Rf07"
+    let .Some(b) = encode([1, 2, 3], shuffled(), 62, blocked) else { assert false; return }
+    assert b.len() == 62 && b[0..6] == b"86Rf07"
+}
+
+test "round trip" {
+    let list: Vec<u64> = []
+    for i in 0..20u64 {
+        list.push(i * i * 1234567)
+        let .Some(id) = encode(list, shuffled(), 0, b"") else { assert false; return }
+        let same = match decode(id, shuffled()) { .Numbers(back) => back == list, .TooLarge => false }
+        assert same
+    }
+}
+
+test "blocked words" {
+    let blocked = prepare(LETTERS, b"abc\xffwxyz\xff12ab\xffno\xffn-n-\xff", END)
+    assert blocked.len() == 20
+    assert is_blocked(b"ABC", blocked) && !is_blocked(b"ABCD", blocked)
+    assert is_blocked(b"00wXyZ00", blocked)
+    assert is_blocked(b"12abQ", blocked) && is_blocked(b"Q12ab", blocked) && !is_blocked(b"Q12abQ", blocked)
+}

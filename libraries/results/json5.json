@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.013968736966824645,
+    "high": 465.7914486177873,
+    "low": 372.97466566759516,
+    "original_ms": 5.508665,
+    "speedup": 394.3566990403587,
+    "task": "Read a settings file of 331 characters"
+   },
+   {
+    "blood_ms": 0.07772035051546392,
+    "high": 773.5078117399927,
+    "low": 672.7028270129385,
+    "original_ms": 55.441047,
+    "speedup": 713.340156500825,
+    "task": "Read 4,616 characters of plain JSON"
+   },
+   {
+    "blood_ms": 0.005411698385726423,
+    "high": 54.29880897398142,
+    "low": 46.090456134196096,
+    "original_ms": 0.2558744411764706,
+    "speedup": 47.281726167768326,
+    "task": "Read `{a: 1}`"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.17.3"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 6067,
+  "failed": 0,
+  "refused": 29
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 6041,
+  "failed": 0,
+  "refused": 17
+ }
+}

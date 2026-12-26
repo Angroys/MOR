@@ -1,0 +1,283 @@
+/// Quaternions for rotations in space, after the Python library pyquaternion.
+namespace mor_pyquaternion
+
+@derive(Copy, Eq) priv struct Q { w: f64, x: f64, y: f64, z: f64 }
+
+@inline priv fn read(s: [f64]) -> Q { Q { w: s[0], x: s[1], y: s[2], z: s[3] } }
+@inline priv fn write(mut s: [f64], q: Q) {
+    s[0] = q.w
+    s[1] = q.x
+    s[2] = q.y
+    s[3] = q.z
+}
+@inline priv fn dot(a: Q, b: Q) -> f64 { a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z }
+@inline priv fn times(q: Q, k: f64) -> Q { Q { w: q.w * k, x: q.x * k, y: q.y * k, z: q.z * k } }
+@inline priv fn over(q: Q, k: f64) -> Q { Q { w: q.w / k, x: q.x / k, y: q.y / k, z: q.z / k } }
+@inline priv fn plus(a: Q, b: Q) -> Q { Q { w: a.w + b.w, x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+@inline priv fn conjugate(q: Q) -> Q { Q { w: q.w, x: -q.x, y: -q.y, z: -q.z } }
+@inline priv fn vector_norm(q: Q) -> f64 { (q.x * q.x + q.y * q.y + q.z * q.z).sqrt() }
+
+@inline fn product(a: Q, b: Q) -> Q {
+    Q {
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+        x: a.x * b.w + a.w * b.x - a.z * b.y + a.y * b.z
+        y: a.y * b.w + a.z * b.x + a.w * b.y - a.x * b.z
+        z: a.z * b.w - a.y * b.x + a.x * b.y + a.w * b.z
+    }
+}
+
+priv fn normalise(q: Q) -> Q {
+    let square = dot(q, q)
+    if (1.0 - square).abs() < 0.00000000000001 { return q }
+    let n = square.sqrt()
+    if n > 0.0 { over(q, n) } else { q }
+}
+
+/// The original uses this one, with a shortcut near length 1, only for slerp.
+priv fn fast_normalise(q: Q) -> Q {
+    let square = dot(q, q)
+    if (1.0 - square).abs() < 0.00000000000001 || square == 0.0 { return q }
+    let n = if (1.0 - square).abs() < 0.00000002107342 { (1.0 + square) / 2.0 } else { square.sqrt() }
+    over(q, n)
+}
+
+fn slerp(mut a: Q, mut b: Q, amount: f64) -> Q {
+    a = fast_normalise(a)
+    b = fast_normalise(b)
+    let t = if amount < 0.0 { 0.0 } else if amount > 1.0 { 1.0 } else { amount }
+    let d = dot(a, b)
+    if d < 0.0 {
+        a = times(a, -1.0)
+        d = -d
+    }
+    if d > 0.9995 { return fast_normalise(plus(a, times(plus(b, times(a, -1.0)), t))) }
+    let theta0 = d.acos()
+    let sin0 = theta0.sin()
+    let theta = theta0 * t
+    let sin = theta.sin()
+    fast_normalise(plus(times(a, theta.cos() - d * sin / sin0), times(b, sin / sin0)))
+}
+
+priv fn exponential(q: Q) -> Q {
+    let n = vector_norm(q)
+    let v = if n > 0.00000000000000001 { over(q, n) } else { q }
+    let m = q.w.exp()
+    let r = times(v, m * n.sin())
+    Q { w: m * n.cos(), ..r }
+}
+
+priv fn logarithm(q: Q) -> Q {
+    let n = vector_norm(q)
+    let all = dot(q, q).sqrt()
+    if all < 0.00000000000000001 {
+        let nan = std.f64.NAN
+        return Q { w: std.f64.NEG_INFINITY, x: nan, y: nan, z: nan }
+    }
+    if n < 0.00000000000000001 { return Q { w: all.ln(), x: 0.0, y: 0.0, z: 0.0 } }
+    let r = times(over(q, n), (q.w / all).acos())
+    Q { w: all.ln(), ..r }
+}
+
+/// `.None` where the original raises an error.
+priv fn power(q: Q, e: f64) -> Option<Q> {
+    let n = dot(q, q).sqrt()
+    if !(n > 0.0) { return .Some(q) }
+    let v = vector_norm(q)
+    if v <= 0.0 {
+        // A negative number to a broken power is a complex number in Python.
+        if q.w < 0.0 && e != e.floor() { return .None }
+        return .Some(Q { w: q.w.pow(e), x: 0.0, y: 0.0, z: 0.0 })
+    }
+    let theta = (q.w / n).acos()
+    let r = times(over(q, v), (e * theta).sin())
+    .Some(times(Q { w: (e * theta).cos(), ..r }, n.pow(e)))
+}
+
+fn from_axis(x: f64, y: f64, z: f64, angle: f64) -> Option<Q> {
+    let square = x * x + y * y + z * z
+    if square == 0.0 { return .None }
+    let n = if (1.0 - square).abs() > 0.000000000001 { square.sqrt() } else { 1.0 }
+    let s = (angle / 2.0).sin()
+    .Some(Q { w: (angle / 2.0).cos(), x: x / n * s, y: y / n * s, z: z / n * s })
+}
+
+@inline priv fn near(a: f64, b: f64, rtol: f64, atol: f64) -> bool { (a - b).abs() <= atol + rtol * b.abs() }
+
+/// `r` holds the rows of a 3x3 matrix. `.None` if it is not a rotation.
+fn from_matrix(r: [f64], rtol: f64, atol: f64) -> Option<Q> {
+    for i in 0..3u64 {
+        for j in 0..3u64 {
+            let d = r[3 * i] * r[3 * j] + r[3 * i + 1] * r[3 * j + 1] + r[3 * i + 2] * r[3 * j + 2]
+            if !near(d, if i == j { 1.0 } else { 0.0 }, rtol, atol) { return .None }
+        }
+    }
+    let det = r[0] * (r[4] * r[8] - r[5] * r[7]) - r[1] * (r[3] * r[8] - r[5] * r[6]) + r[2] * (r[3] * r[7] - r[4] * r[6])
+    if !near(det, 1.0, rtol, atol) { return .None }
+    // `m01` is row 0, column 1 of the transposed matrix.
+    let (m00, m01, m02) = (r[0], r[3], r[6])
+    let (m10, m11, m12) = (r[1], r[4], r[7])
+    let (m20, m21, m22) = (r[2], r[5], r[8])
+    let t: f64 = 0.0
+    let q = Q { w: 0.0, x: 0.0, y: 0.0, z: 0.0 }
+    if m22 < 0.0 {
+        if m00 > m11 {
+            t = 1.0 + m00 - m11 - m22
+            q = Q { w: m12 - m21, x: t, y: m01 + m10, z: m20 + m02 }
+        } else {
+            t = 1.0 - m00 + m11 - m22
+            q = Q { w: m20 - m02, x: m01 + m10, y: t, z: m12 + m21 }
+        }
+    } else if m00 < -m11 {
+        t = 1.0 - m00 - m11 + m22
+        q = Q { w: m01 - m10, x: m20 + m02, y: m12 + m21, z: t }
+    } else {
+        t = 1.0 + m00 + m11 + m22
+        q = Q { w: t, x: m12 - m21, y: m20 - m02, z: m01 - m10 }
+    }
+    .Some(times(q, 0.5 / t.sqrt()))
+}
+
+/// The rotation of (x, y, z) by a quaternion of length 1.
+@inline priv fn turn(q: Q, x: f64, y: f64, z: f64) -> Q {
+    product(product(q, Q { w: 0.0, x, y, z }), conjugate(q))
+}
+
+priv fn angle(q: Q) -> f64 {
+    let pi = std.f64.PI
+    let t = 2.0 * vector_norm(q).atan2(q.w) + pi
+    let r = (if t >= 2.0 * pi { t - 2.0 * pi } else { t }) - pi
+    if r == -pi { pi } else { r }
+}
+
+priv fn accept(r: Option<Q>, mut out: [f64]) -> i64 {
+    match r { .Some(q) => { write(mut out, q); 1 }, .None => -1 }
+}
+
+@export("pyquat_multiply")
+pub fn export_multiply(a: [f64], b: [f64], mut out: [f64]) { write(mut out, product(read(a), read(b))) }
+
+/// 0 inverse, 1 normalised, 2 exp, 3 log.
+@export("pyquat_unary")
+pub fn export_unary(kind: u32, a: [f64], mut out: [f64]) -> i64 {
+    let q = read(a)
+    if kind == 0 {
+        let square = dot(q, q)
+        if !(square > 0.0) { return -1 }
+        write(mut out, over(conjugate(q), square))
+    } else if kind == 1 {
+        write(mut out, normalise(q))
+    } else if kind == 2 {
+        write(mut out, exponential(q))
+    } else {
+        write(mut out, logarithm(q))
+    }
+    1
+}
+
+@export("pyquat_power")
+pub fn export_power(a: [f64], e: f64, mut out: [f64]) -> i64 { accept(power(read(a), e), mut out) }
+
+/// Changes `a` and `b` in the same way as the original does.
+@export("pyquat_slerp")
+pub fn export_slerp(mut a: [f64], mut b: [f64], amount: f64, mut out: [f64]) {
+    let p = read(a)
+    let q = read(b)
+    write(mut out, slerp(mut p, mut q, amount))
+    write(mut a, p)
+    write(mut b, q)
+}
+
+@export("pyquat_axis")
+pub fn export_axis(x: f64, y: f64, z: f64, angle: f64, mut out: [f64]) -> i64 { accept(from_axis(x, y, z, angle), mut out) }
+
+@export("pyquat_matrix")
+pub fn export_matrix(r: [f64], rtol: f64, atol: f64, mut out: [f64]) -> i64 { accept(from_matrix(r, rtol, atol), mut out) }
+
+/// Normalises `q` and turns every triple of `points`.
+@export("pyquat_rotate")
+pub fn export_rotate(mut q: [f64], points: [f64], mut out: [f64]) {
+    let u = normalise(read(q))
+    write(mut q, u)
+    for i in 0..points.len() / 3 {
+        let r = turn(u, points[3 * i], points[3 * i + 1], points[3 * i + 2])
+        out[3 * i] = r.x
+        out[3 * i + 1] = r.y
+        out[3 * i + 2] = r.z
+    }
+}
+
+/// Normalises `q` and writes the turned axes as the columns of a 3x3 matrix.
+@export("pyquat_to_matrix")
+pub fn export_to_matrix(mut q: [f64], mut out: [f64]) {
+    let u = normalise(read(q))
+    write(mut q, u)
+    for k in 0..3u64 {
+        let r = turn(u, if k == 0 { 1.0 } else { 0.0 }, if k == 1 { 1.0 } else { 0.0 }, if k == 2 { 1.0 } else { 0.0 })
+        out[k] = r.x
+        out[3 + k] = r.y
+        out[6 + k] = r.z
+    }
+}
+
+/// Normalises `q` and writes yaw, pitch, roll, the angle and the axis, which is 0 if there is none.
+@export("pyquat_angles")
+pub fn export_angles(mut s: [f64], mut out: [f64]) {
+    let q = normalise(read(s))
+    write(mut s, q)
+    out[0] = (2.0 * (q.w * q.z - q.x * q.y)).atan2(1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+    out[1] = (2.0 * (q.w * q.y + q.z * q.x)).asin()
+    out[2] = (2.0 * (q.w * q.x - q.y * q.z)).atan2(1.0 - 2.0 * (q.x * q.x + q.y * q.y))
+    out[3] = angle(q)
+    let n = vector_norm(q)
+    let v = if n < 0.00000000000000001 { Q { w: 0.0, x: 0.0, y: 0.0, z: 0.0 } } else { over(q, n) }
+    out[4] = v.x
+    out[5] = v.y
+    out[6] = v.z
+}
+
+/// 1 if equal within the tolerance of the original, else 2.
+@export("pyquat_equal")
+pub fn export_equal(a: [f64], b: [f64]) -> i64 {
+    for k in 0..4u64 {
+        if a[k] == b[k] { continue }
+        if !b[k].is_finite() || !near(a[k], b[k], 0.0000000000001, 0.00000000000001) { return 2 }
+    }
+    1
+}
+
+priv fn close(a: Q, b: Q) -> bool {
+    let d = plus(a, times(b, -1.0))
+    dot(d, d) < 0.000000000000000001
+}
+
+test "i times j is k" {
+    let i = Q { w: 0.0, x: 1.0, y: 0.0, z: 0.0 }
+    let j = Q { w: 0.0, x: 0.0, y: 1.0, z: 0.0 }
+    assert close(product(i, j), Q { w: 0.0, x: 0.0, y: 0.0, z: 1.0 })
+    assert close(product(j, i), Q { w: 0.0, x: 0.0, y: 0.0, z: -1.0 })
+}
+
+test "a quarter turn, as axis, matrix and power" {
+    let .Some(q) = from_axis(0.0, 0.0, 2.0, std.f64.HALF_PI) else { assert false; return }
+    let r = turn(q, 1.0, 0.0, 0.0)
+    assert close(r, Q { w: 0.0, x: 0.0, y: 1.0, z: 0.0 })
+    let .Some(m) = from_matrix([0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], 0.00001, 0.00000001) else { assert false; return }
+    assert close(m, q)
+    let .Some(p) = power(q, 2.0) else { assert false; return }
+    assert close(p, product(q, q))
+}
+
+test "slerp halfway, and log undoes exp" {
+    let a = Q { w: 1.0, x: 0.0, y: 0.0, z: 0.0 }
+    let .Some(b) = from_axis(0.0, 1.0, 0.0, 1.0) else { assert false; return }
+    let .Some(half) = from_axis(0.0, 1.0, 0.0, 0.5) else { assert false; return }
+    let p = a
+    let q = b
+    assert close(slerp(mut p, mut q, 0.5), half)
+    assert close(exponential(logarithm(b)), b)
+}
+
+test "refuses an axis without length and a matrix that is no rotation" {
+    assert from_axis(0.0, 0.0, 0.0, 1.0).is_none()
+    assert from_matrix([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0], 0.00001, 0.00000001).is_none()
+}

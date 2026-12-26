@@ -1,0 +1,223 @@
+/// Mann-Kendall trend tests, after the Python library pymannkendall.
+namespace mor_pymannkendall
+
+/// The `k`-th smallest value. Reorders `v`.
+priv fn select(mut v: [f64], k: u64) -> f64 {
+    let lo: u64 = 0
+    let hi = v.len() - 1
+    while lo < hi {
+        let a = v[lo]
+        let b = v[lo + (hi - lo) / 2]
+        let c = v[hi]
+        let pivot = if a < b { if b < c { b } else if a < c { c } else { a } } else { if a < c { a } else if b < c { c } else { b } }
+        let i = lo
+        let j = hi
+        while true {
+            while v[i] < pivot { i += 1 }
+            while v[j] > pivot { j = j - 1 }
+            if i >= j { break }
+            let t = v[i]
+            v[i] = v[j]
+            v[j] = t
+            i += 1
+            j = j - 1
+        }
+        // Everything up to `j` is at most the pivot, and everything after it at least the pivot.
+        if k <= j { hi = j } else { lo = j + 1 }
+    }
+    v[k]
+}
+
+/// NaN for an empty list, as np.nanmedian.
+priv fn median(mut v: [f64]) -> f64 {
+    let n = v.len()
+    if n == 0 { return std.f64.NAN }
+    let upper = select(mut v, n / 2)
+    if n % 2 == 1 { return upper }
+    // The first half now holds the smaller values.
+    let lower = v[0]
+    for x in v[..n / 2] { if x > lower { lower = x } }
+    (lower + upper) / 2.0
+}
+
+@derive(Copy) priv struct Line { slope: f64, intercept: f64 }
+
+/// The median slope between all pairs. NaN values are left out, but still count as steps in time.
+fn sens_slope(x: [f64]) -> Line {
+    let n = x.len()
+    let slopes: Vec<f64> = Vec.with_capacity<f64>(n * n / 2)
+    let values: Vec<f64> = []
+    let places: Vec<f64> = []
+    for i in 0..n {
+        let a = x[i]
+        if a.is_nan() { continue }
+        values.push(a)
+        places.push(i.to_f64())
+        for j in i + 1..n {
+            let d = (x[j] - a) / (j - i).to_f64()
+            if !d.is_nan() { slopes.push(d) }
+        }
+    }
+    let slope = median(mut slopes)
+    Line { slope, intercept: median(mut values) - median(mut places) * slope }
+}
+
+priv fn score(x: [f64]) -> f64 {
+    let s: i64 = 0
+    for i in 0..x.len() {
+        let a = x[i]
+        let up: i64 = 0
+        for b in x[i + 1..] {
+            if b > a { up += 1 }
+            if b < a { up = up - 1 }
+        }
+        s += up
+    }
+    s.to_f64()
+}
+
+/// The sizes of groups of equal values, from a sorted list.
+priv fn variance(sorted: [f64]) -> f64 {
+    let n = sorted.len().to_f64()
+    let ties: f64 = 0.0
+    let i: u64 = 0
+    while i < sorted.len() {
+        let j = i
+        while j < sorted.len() && sorted[j] == sorted[i] { j += 1 }
+        let t = (j - i).to_f64()
+        ties += t * (t - 1.0) * (2.0 * t + 5.0)
+        i = j
+    }
+    (n * (n - 1.0) * (2.0 * n + 5.0) - ties) / 18.0
+}
+
+priv fn normal_cdf(z: f64) -> f64 { 0.5 * (-z / 1.4142135623730951).erfc() }
+
+/// The inverse of the normal distribution: bisection, because it runs once per test.
+priv fn normal_ppf(p: f64) -> f64 {
+    if p.is_nan() || p < 0.0 || p > 1.0 { return std.f64.NAN }
+    if p == 0.0 { return std.f64.NEG_INFINITY }
+    if p == 1.0 { return std.f64.INFINITY }
+    // The lower tail keeps more digits.
+    if p > 0.5 { return -normal_ppf(1.0 - p) }
+    let lo: f64 = -40.0
+    let hi: f64 = 0.0
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi)
+        if normal_cdf(mid) < p { lo = mid } else { hi = mid }
+    }
+    0.5 * (lo + hi)
+}
+
+/// Average ranks from 1, as scipy.stats.rankdata.
+priv fn ranks(x: [f64]) -> Vec<f64> {
+    let order: Vec<u64> = [i for i in 0..x.len()]
+    std.slice.sort_by(mut order) { (a: u64, b: u64) -> Ordering =>
+        if x[a] < x[b] { Ordering.Less } else if x[a] > x[b] { Ordering.Greater } else { Ordering.Equal }
+    }
+    let out: Vec<f64> = Vec.filled<f64>(x.len(), 0.0)
+    let i: u64 = 0
+    while i < order.len() {
+        let j = i
+        while j < order.len() && x[order[j]] == x[order[i]] { j += 1 }
+        for k in i..j { out[order[k]] = 0.5 * (i + j + 1).to_f64() }
+        i = j
+    }
+    out
+}
+
+/// The factor by Hamed and Rao for values that depend on the ones before.
+priv fn correction(x: [f64], slope: f64, limit: f64, lags: u64) -> f64 {
+    let n = x.len()
+    let rest: Vec<f64> = Vec.with_capacity<f64>(n)
+    for i in 0..n { rest.push(x[i] - (i + 1).to_f64() * slope) }
+    let y = ranks(rest)
+    let mean = (n + 1).to_f64() / 2.0
+    for v in mut y { v = v - mean }
+    let first: f64 = 0.0
+    for v in y { first += v * v }
+    let sum: f64 = 0.0
+    for lag in 1..lags {
+        let c: f64 = 0.0
+        for k in lag..n { c += y[k] * y[k - lag] }
+        let r = c / first
+        if !(r <= limit && r >= -limit) {
+            let m = (n - lag).to_f64()
+            sum += m * (m - 1.0) * (m - 2.0) * r
+        }
+    }
+    let m = n.to_f64()
+    1.0 + 2.0 / (m * (m - 1.0) * (m - 2.0)) * sum
+}
+
+/// Fills `out` with h, p, z, tau, s, variance, slope and intercept. `lags` is 0 for the original test, or the number of
+/// lags plus one for the modified one. False where the original fails.
+fn trend_test(all: [f64], alpha: f64, lags: u64, modified: bool, mut out: [f64]) -> bool {
+    let x: Vec<f64> = [v for v in all if !v.is_nan()]
+    let n = x.len()
+    if n < 2 || (modified && (n < 3 || lags > n)) { return false }
+    let s = score(x)
+    let sorted = x.clone()
+    std.slice.sort_f64(mut sorted)
+    let var = variance(sorted)
+    let line = sens_slope(all)
+    if modified {
+        let limit = normal_ppf(1.0 - alpha / 2.0) / n.to_f64().sqrt()
+        var = var * correction(x, line.slope, limit, if lags == 0 { n } else { lags })
+    }
+    let z: f64 = 0.0
+    if s > 0.0 { z = (s - 1.0) / var.sqrt() }
+    if s < 0.0 { z = (s + 1.0) / var.sqrt() }
+    let m = n.to_f64()
+    out[0] = if z.abs() > normal_ppf(1.0 - alpha / 2.0) { 1.0 } else { 0.0 }
+    out[1] = 2.0 * (1.0 - normal_cdf(z.abs()))
+    out[2] = z
+    out[3] = s / (0.5 * m * (m - 1.0))
+    out[4] = s
+    out[5] = var
+    out[6] = line.slope
+    out[7] = line.intercept
+    true
+}
+
+@export("mktest_run")
+pub fn export_run(x: [f64], alpha: f64, lags: u64, modified: u32, mut out: [f64]) -> i64 {
+    if trend_test(x, alpha, lags, modified != 0, mut out) { 1 } else { -1 }
+}
+
+@export("mktest_slope")
+pub fn export_slope(x: [f64], mut out: [f64]) -> i64 {
+    let line = sens_slope(x)
+    out[0] = line.slope
+    out[1] = line.intercept
+    1
+}
+
+test "a straight line" {
+    let x: Vec<f64> = [2.0 * i.to_f64() + 1.0 for i in 0..10u64]
+    let line = sens_slope(x)
+    assert line.slope == 2.0 && line.intercept == 1.0
+    let out: [f64; 8] = [0.0; 8]
+    assert trend_test(x, 0.05, 0, false, mut out)
+    assert out[0] == 1.0 && out[3] == 1.0 && out[4] == 45.0 && out[5] == 125.0
+}
+
+test "equal values have no trend" {
+    let x: [f64; 6] = [3.0; 6]
+    let out: [f64; 8] = [0.0; 8]
+    assert trend_test(x, 0.05, 0, false, mut out)
+    assert out[0] == 0.0 && out[1] == 1.0 && out[5] == 0.0
+}
+
+test "median, ranks and the normal distribution" {
+    let v: [f64; 6] = [5.0, 1.0, 4.0, 1.0, 9.0, 2.0]
+    assert ranks(v) == [5.0, 1.5, 4.0, 1.5, 6.0, 3.0]
+    assert median(mut v) == 3.0
+    assert (normal_ppf(0.975) - 1.959963984540054).abs() < 0.00000000000001
+    assert normal_ppf(0.5).abs() < 0.00000000000001
+}
+
+test "one value is not enough" {
+    let out: [f64; 8] = [0.0; 8]
+    assert !trend_test([1.0, std.f64.NAN], 0.05, 0, false, mut out)
+}

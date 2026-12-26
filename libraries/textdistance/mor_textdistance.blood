@@ -1,0 +1,235 @@
+/// Text similarity, after the Python library textdistance by Orsinium.
+namespace mor_textdistance
+
+/// How many characters both texts have, counted with repeats. The inputs are sorted.
+priv fn common(a: Vec<u32>, b: Vec<u32>) -> u64 {
+    let i = 0u64
+    let j = 0u64
+    let n = 0u64
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] { n += 1; i += 1; j += 1 } else { if a[i] < b[j] { i += 1 } else { j += 1 } }
+    }
+    n
+}
+
+fn shared(a: [u32], b: [u32]) -> u64 {
+    let x = a.to_vec()
+    let y = b.to_vec()
+    x.sort()
+    y.sort()
+    common(x, y)
+}
+
+/// The longest common subsequence. Among equals, it is the one that the original reads from its table.
+fn subsequence(a: [u32], b: [u32]) -> Vec<u32> {
+    let wide = b.len() + 1
+    let table: Vec<u32> = Vec.filled<u32>((a.len() + 1) * wide, 0)
+    for i in 0..a.len() {
+        let above = i * wide
+        let here = above + wide
+        for j in 0..b.len() {
+            table[here + j + 1] = if a[i] == b[j] { table[above + j] + 1 } else {
+                std.num.max(table[here + j], table[above + j + 1])
+            }
+        }
+    }
+    let i = a.len()
+    let j = b.len()
+    let back: Vec<u32> = []
+    while i > 0 && j > 0 {
+        let here = table[i * wide + j]
+        if here == table[(i - 1) * wide + j] { i -= 1 } else {
+            if here == table[i * wide + j - 1] { j -= 1 } else {
+                back.push(a[i - 1])
+                i -= 1
+                j -= 1
+            }
+        }
+    }
+    back.reverse()
+    back
+}
+
+/// Start in `a` and length of the longest common run, the first one in `a` among equals.
+priv fn longest_run(a: [u32], b: [u32]) -> (u64, u64) {
+    let row: Vec<u64> = Vec.filled<u64>(b.len() + 1, 0)
+    let best = 0u64
+    let start = 0u64
+    for i in 0..a.len() {
+        let corner = 0u64
+        for j in 0..b.len() {
+            let up = row[j + 1]
+            let n = if a[i] == b[j] { corner + 1 } else { 0u64 }
+            row[j + 1] = n
+            corner = up
+            if n > best { best = n; start = i + 1 - n }
+        }
+    }
+    (start, best)
+}
+
+/// The longest common substring. From 200 characters on, the original looks for the first one in the shorter text.
+fn substring(a: [u32], b: [u32]) -> [u32] {
+    if std.num.max(a.len(), b.len()) >= 200 && b.len() < a.len() {
+        let (start, n) = longest_run(b, a)
+        return b[start..start + n]
+    }
+    let (start, n) = longest_run(a, b)
+    a[start..start + n]
+}
+
+priv fn position(text: [u32], part: [u32]) -> u64 {
+    let at = 0u64
+    while text[at..at + part.len()] != part { at += 1 }
+    at
+}
+
+/// Characters in the common blocks: the longest run, then the same to its left and right.
+fn blocks(a: [u32], b: [u32]) -> u64 {
+    let run = substring(a, b)
+    let n = run.len()
+    if n == 0 { return 0 }
+    let i = position(a, run)
+    let j = position(b, run)
+    blocks(a[..i], b[..j]) + n + blocks(a[i + n..], b[j + n..])
+}
+
+fn needleman_wunsch(a: [u32], b: [u32], gap: f64) -> f64 {
+    let row: Vec<f64> = []
+    for j in 0..b.len() + 1 { row.push(-(j.to_f64() * gap)) }
+    for i in 0..a.len() {
+        let corner = row[0]
+        let left = -((i + 1).to_f64() * gap)
+        row[0] = left
+        for j in 0..b.len() {
+            let up = row[j + 1]
+            let best = if a[i] == b[j] { corner + 1.0 } else { corner }
+            if up - gap > best { best = up - gap }
+            if left - gap > best { best = left - gap }
+            row[j + 1] = best
+            left = best
+            corner = up
+        }
+    }
+    row[b.len()]
+}
+
+/// The last cell of the table, as in the original, and not its largest one.
+fn smith_waterman(a: [u32], b: [u32], gap: f64) -> f64 {
+    let row: Vec<f64> = Vec.filled<f64>(b.len() + 1, 0.0)
+    for i in 0..a.len() {
+        let corner: f64 = 0.0
+        let left: f64 = 0.0
+        for j in 0..b.len() {
+            let up = row[j + 1]
+            let best = if a[i] == b[j] { corner + 1.0 } else { corner }
+            if up - gap > best { best = up - gap }
+            if left - gap > best { best = left - gap }
+            if best < 0.0 { best = 0.0 }
+            row[j + 1] = best
+            left = best
+            corner = up
+        }
+    }
+    row[b.len()]
+}
+
+priv fn larger(a: f64, b: f64) -> f64 { if b > a { b } else { a } }
+
+/// Needleman-Wunsch with a price for opening a gap and one for making it longer. Neither text is empty.
+fn gotoh(a: [u32], b: [u32], open: f64, extend: f64) -> f64 {
+    let low: f64 = -1.0e300 * 1.0e10
+    let m = b.len()
+    let d: Vec<f64> = Vec.filled<f64>(m + 1, low)
+    let p: Vec<f64> = Vec.filled<f64>(m + 1, low)
+    let q: Vec<f64> = Vec.filled<f64>(m + 1, low)
+    d[0] = 0.0
+    for j in 1..m + 1 { q[j] = -open - extend * (j - 1).to_f64() }
+    for i in 1..a.len() + 1 {
+        let corner = larger(larger(d[0], p[0]), q[0])
+        d[0] = low
+        p[0] = -open - extend * (i - 1).to_f64()
+        q[0] = low
+        for j in 1..m + 1 {
+            let above = larger(larger(d[j], p[j]), q[j])
+            let same: f64 = if a[i - 1] == b[j - 1] { 1.0 } else { 0.0 }
+            let p_new = larger(d[j] - open, p[j] - extend)
+            d[j] = corner + same
+            p[j] = p_new
+            q[j] = larger(d[j - 1] - open, q[j - 1] - extend)
+            corner = above
+        }
+    }
+    larger(larger(d[m], p[m]), q[m])
+}
+
+@export("textdistance_shared")
+pub fn export_shared(a: [u32], b: [u32]) -> i64 { shared(a, b).to_i64() }
+
+@export("textdistance_blocks")
+pub fn export_blocks(a: [u32], b: [u32]) -> i64 { blocks(a, b).to_i64() }
+
+/// 0 the longest common subsequence, 1 the longest common substring. `out` holds the shorter text.
+@export("textdistance_longest")
+pub fn export_longest(a: [u32], b: [u32], what: u32, mut out: [u32]) -> i64 {
+    if what == 0 {
+        let found = subsequence(a, b)
+        for i in 0..found.len() { out[i] = found[i] }
+        return found.len().to_i64()
+    }
+    let found = substring(a, b)
+    for i in 0..found.len() { out[i] = found[i] }
+    found.len().to_i64()
+}
+
+/// 0 Needleman-Wunsch, 1 Smith-Waterman, 2 Gotoh.
+@export("textdistance_align")
+pub fn export_align(a: [u32], b: [u32], what: u32, gap: f64, extend: f64) -> f64 {
+    match what {
+        0 => needleman_wunsch(a, b, gap)
+        1 => smith_waterman(a, b, gap)
+        _ => gotoh(a, b, gap, extend)
+    }
+}
+
+/// Reads one character of UTF-8 text from Python, which is always well formed (surrogates may be in it).
+@inline
+priv fn next_char(d: [u8], mut at: u64) -> u32 {
+    let b = d[at].to_u32()
+    if b < 0x80 { at += 1; return b }
+    if b < 0xe0 { let c = ((b & 31) << 6) | (d[at + 1].to_u32() & 63); at += 2; return c }
+    if b < 0xf0 {
+        let c = ((b & 15) << 12) | ((d[at + 1].to_u32() & 63) << 6) | (d[at + 2].to_u32() & 63)
+        at += 3
+        return c
+    }
+    let c = ((b & 7) << 18) | ((d[at + 1].to_u32() & 63) << 12) | ((d[at + 2].to_u32() & 63) << 6) | (d[at + 3].to_u32() & 63)
+    at += 4
+    c
+}
+
+priv fn chars(text: [u8]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let at = 0u64
+    while at < text.len() { out.push(next_char(text, mut at)) }
+    out
+}
+
+test "shared characters" {
+    assert shared(chars("nelson"), chars("neilsen")) == 5
+    assert shared(chars("aab"), chars("aaa")) == 2
+    assert shared(chars(""), chars("a")) == 0
+}
+
+test "longest parts" {
+    assert subsequence(chars("thisisatest"), chars("testing123testing")) == chars("tsitest")
+    assert substring(chars("xabcy"), chars("zabcq")).to_vec() == chars("abc")
+    assert substring(chars("abcd"), chars("efgh")).len() == 0
+    assert blocks(chars("test"), chars("text")) == 3
+}
+
+test "alignments" {
+    assert needleman_wunsch(chars("AGACTAGTTAC"), chars("CGAGACGT"), 1.0) == 1.0
+    assert smith_waterman(chars("hello"), chars("hello"), 1.0) == 5.0
+    assert gotoh(chars("test"), chars("test"), 1.0, 0.4) == 4.0
+}

@@ -1,0 +1,92 @@
+/// basE91 text, after the Python library base91.
+namespace mor_base91
+
+priv const ALPHABET: [u8; 91] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&()*+,./:;<=>?@[]^_`{|}~\""
+
+fn encode(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(data.len() * 16 / 13 + 2)
+    let bits: u64 = 0
+    let n: u64 = 0
+    for byte in data {
+        bits = bits | (byte.to_u64() << n)
+        n += 8
+        if n > 13 {
+            let v = bits & 8191
+            if v > 88 {
+                bits = bits >> 13
+                n -= 13
+            } else {
+                v = bits & 16383
+                bits = bits >> 14
+                n -= 14
+            }
+            out.push(ALPHABET[v % 91])
+            out.push(ALPHABET[v / 91])
+        }
+    }
+    if n > 0 {
+        out.push(ALPHABET[bits % 91])
+        if n > 7 || bits > 90 { out.push(ALPHABET[bits / 91]) }
+    }
+    out
+}
+
+/// Skips every byte that is not in the alphabet, as the original does.
+fn decode(text: [u8]) -> Vec<u8> {
+    let map: [u8; 256] = [255; 256]
+    for i in 0..91u64 { map[ALPHABET[i].to_u64()] = i.to_u8() }
+    let out: Vec<u8> = Vec.with_capacity<u8>(text.len() * 7 / 8 + 2)
+    let bits: u64 = 0
+    let n: u64 = 0
+    let first: u64 = 255
+    for c in text {
+        let digit = map[c.to_u64()].to_u64()
+        if digit == 255 { continue }
+        if first == 255 {
+            first = digit
+            continue
+        }
+        let v = first + digit * 91
+        first = 255
+        bits = bits | (v << n)
+        n += if (v & 8191) > 88 { 13 } else { 14 }
+        while true {
+            out.push((bits & 255).to_u8())
+            bits = bits >> 8
+            n -= 8
+            if n <= 7 { break }
+        }
+    }
+    if first != 255 { out.push(((bits | (first << n)) & 255).to_u8()) }
+    out
+}
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+@export("base91_encode")
+pub fn export_encode(data: [u8], mut out: [u8]) -> i64 { copy_out(encode(data), mut out) }
+
+@export("base91_decode")
+pub fn export_decode(text: [u8], mut out: [u8]) -> i64 { copy_out(decode(text), mut out) }
+
+test "known values" {
+    assert encode(b"test") == b"fPNKd"
+    assert decode(b"fPNKd") == b"test"
+    assert encode(b"Hello World!") == b">OwJh>Io0Tv!8PE"
+    assert encode(b"").len() == 0
+}
+
+test "round trip" {
+    let data: Vec<u8> = []
+    for i in 0..300u64 {
+        assert decode(encode(data)) == data
+        data.push((i * 151 % 256).to_u8())
+    }
+}
+
+test "skips other characters" {
+    assert decode(b"fP NK\n-'\\d") == b"test"
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "mor_transforms3d"
+    ffi: Ffi { symbols: ["tf3d_*"] }
+}

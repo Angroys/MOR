@@ -1,0 +1,265 @@
+/// Title case after the New York Times Manual of Style, after the Python library titlecase by Stuart Colville and
+/// the Perl script by John Gruber. ASCII text only.
+namespace mor_titlecase
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+priv fn lower(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+priv fn upper(b: u8) -> u8 { if b >= 'a' && b <= 'z' { b - 32 } else { b } }
+priv fn is_lower(b: u8) -> bool { b >= 'a' && b <= 'z' }
+priv fn is_upper(b: u8) -> bool { b >= 'A' && b <= 'Z' }
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+priv fn is_letter(b: u8) -> bool { is_lower(lower(b)) }
+priv fn is_word(b: u8) -> bool { is_letter(b) || is_digit(b) || b == '_' }
+
+priv const SMALL: [str; 21] = [
+    "a", "an", "and", "as", "at", "but", "by", "en", "for", "if", "in", "of", "on", "or", "the", "to", "v.", "v", "via",
+    "vs.", "vs",
+]
+
+/// The punctuation that the original lists: ASCII signs without `<`, `=`, `>` and `^`.
+priv fn is_punct(b: u8) -> bool {
+    b > ' ' && b < 127 && !is_letter(b) && !is_digit(b) && b != '<' && b != '=' && b != '>' && b != '^'
+}
+
+/// `text` starts with `head` in any case.
+priv fn starts(text: [u8], head: str) -> bool {
+    let h: [u8] = head
+    if text.len() < h.len() { return false }
+    for i in 0..h.len() { if lower(text[i]) != h[i] { return false } }
+    true
+}
+
+/// "U.S." and the like: units of a capital and a period, or of a capital, a period and a capital.
+priv fn is_initials(word: [u8]) -> bool {
+    let start = true
+    let letter = false
+    let period = false
+    for c in word {
+        if is_upper(c) {
+            let next = start || period
+            start = period
+            letter = next
+            period = false
+        } else {
+            if c != '.' { return false }
+            period = letter
+            start = false
+            letter = false
+        }
+        if !start && !letter && !period { return false }
+    }
+    word.len() > 0 && (start || period)
+}
+
+/// "d'Artagnan", "o'Reilly's".
+priv fn is_apostrophe_name(word: [u8]) -> bool {
+    let n = word.len()
+    if n < 3 || word[1] != '\'' { return false }
+    let c = lower(word[0])
+    if c != 'd' && c != 'o' && c != 'l' { return false }
+    let end = 2u64
+    while end < n && is_letter(word[end]) { end += 1 }
+    if end == n { return true }
+    let a = lower(word[n - 2])
+    let b = lower(word[n - 1])
+    n >= 5 && end + 2 >= n && (a == '\'' || a == 's') && (b == '\'' || b == 's')
+}
+
+priv fn has_inline_period(word: [u8]) -> bool {
+    for i in 1..word.len() {
+        if word[i] == '.' && i + 1 < word.len() && is_letter(word[i - 1]) && is_letter(word[i + 1]) { return true }
+    }
+    false
+}
+
+/// A capital after the first letter, as in "iPhone".
+priv fn has_inner_capital(word: [u8]) -> bool {
+    let i = 0u64
+    while i < word.len() && is_punct(word[i]) { i += 1 }
+    if i == word.len() || !is_letter(word[i]) { return false }
+    i += 1
+    while i < word.len() && is_letter(word[i]) { if is_upper(word[i]) { return true }; i += 1 }
+    false
+}
+
+priv fn is_small(word: [u8]) -> bool {
+    for s in SMALL { if s.len() == word.len() && starts(word, s) { return true } }
+    false
+}
+
+/// Three or more letters without a vowel, taken as an acronym.
+priv fn is_acronym(word: [u8]) -> bool {
+    if word.len() < 3 { return false }
+    for b in word {
+        let c = lower(b)
+        if !is_lower(c) || c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' || c == 'y' { return false }
+    }
+    true
+}
+
+/// Title case for the parts of a word between the signs `at`.
+priv fn put_parts(mut out: Vec<u8>, word: [u8], at: u8) {
+    let start = 0u64
+    for i in 0..word.len() + 1 {
+        if i == word.len() || word[i] == at {
+            let part = titlecase(word[start..i], false, false)
+            out.push_bytes(part)
+            if i < word.len() { out.push(at) }
+            start = i + 1
+        }
+    }
+}
+
+priv fn put_word(mut out: Vec<u8>, word: [u8], all_caps: bool) {
+    let n = word.len()
+    if all_caps && is_initials(word) { out.push_bytes(word); return }
+    if is_apostrophe_name(word) {
+        out.push(if lower(word[0]) == 'o' { upper(word[0]) } else { lower(word[0]) })
+        out.push('\'')
+        out.push(upper(word[2]))
+        out.push_bytes(word[3..])
+        return
+    }
+    if n >= 4 && (word[..2] == b"Mc" || word[..2] == b"mc" || word[..2] == b"MC") && is_word(word[2]) {
+        out.push_bytes("Mc")
+        let rest = titlecase(word[2..], true, false)
+        out.push_bytes(rest)
+        return
+    }
+    if (n == 2 && (starts(word, "mr") || starts(word, "ms") || starts(word, "dr"))) || (n == 3 && starts(word, "mrs")) {
+        out.push(upper(word[0]))
+        out.push_bytes(word[1..])
+        return
+    }
+    if has_inline_period(word) || (!all_caps && has_inner_capital(word)) { out.push_bytes(word); return }
+    if is_small(word) { for c in word { out.push(lower(c)) }; return }
+    let slash = word.find_byte(0, n, '/')
+    if slash < n && word.find(0, n, b"//") == n { put_parts(mut out, word, '/'); return }
+    if word.find_byte(0, n, '-') < n { put_parts(mut out, word, '-'); return }
+    if is_acronym(word) { for c in word { out.push(upper(c)) }; return }
+    let i = 0u64
+    while i < n && is_punct(word[i]) { i += 1 }
+    for k in 0..n {
+        let c = if all_caps { lower(word[k]) } else { word[k] }
+        out.push(if k == i { upper(c) } else { c })
+    }
+}
+
+/// `\b` of a regular expression before position `at`.
+priv fn boundary(text: [u8], at: u64) -> bool {
+    let before = at > 0 && is_word(text[at - 1])
+    let after = at < text.len() && is_word(text[at])
+    before != after
+}
+
+/// Capitalizes a small word at the start.
+priv fn fix_first(mut word: [u8]) {
+    let i = 0u64
+    while i < word.len() && is_punct(word[i]) { i += 1 }
+    for s in SMALL {
+        if starts(word[i..], s) && boundary(word, i + s.len()) {
+            for k in i..i + s.len() { word[k] = if k == i { upper(word[k]) } else { lower(word[k]) } }
+            return
+        }
+    }
+}
+
+/// Capitalizes a small word at the end, where one sign may follow it.
+priv fn fix_last(mut word: [u8]) {
+    let n = word.len()
+    let from = if n > 4 { n - 4 } else { 0 }
+    for i in from..n {
+        if !is_letter(word[i]) || (i > 0 && is_word(word[i - 1])) { continue }
+        for s in SMALL {
+            let end = i + s.len()
+            if starts(word[i..], s) && (end == n || (end + 1 == n && is_punct(word[end]))) {
+                for k in i..n { word[k] = if k == i { upper(word[k]) } else { lower(word[k]) } }
+                return
+            }
+        }
+    }
+}
+
+/// Capitalizes after ": ", ". " and the like if a small word follows, also as the start of a longer word.
+priv fn fix_subphrases(mut text: [u8]) {
+    let i = 0u64
+    while i + 2 < text.len() {
+        let c = text[i]
+        let sign = c == ':' || c == '.' || c == ';' || c == '?' || c == '!' || c == '-'
+        if !sign || text[i + 1] != ' ' || !is_lower(text[i + 2]) { i += 1; continue }
+        let found = false
+        for s in SMALL { if text[i + 2..].starts_with(std.bytes.of_str(s)) { found = true; break } }
+        if !found { i += 1; continue }
+        let period = text[i + 2] == 'v' && i + 3 < text.len() && text[i + 3] == '.'
+        text[i + 2] = upper(text[i + 2])
+        i += if period { 4 } else { 3 }
+    }
+}
+
+priv fn put_line(mut out: Vec<u8>, line: [u8], first_last: bool) {
+    let all_caps = true
+    for c in line { if is_lower(c) { all_caps = false; break } }
+    let begin = out.len()
+    let start = 0u64
+    let last = begin
+    for i in 0..line.len() + 1 {
+        if i < line.len() && line[i] != ' ' && line[i] != '\t' { continue }
+        if start > 0 { out.push(' ') }
+        last = out.len()
+        put_word(mut out, line[start..i], all_caps)
+        if start == 0 && first_last {
+            let end = out.len()
+            fix_first(mut out.slice_mut(begin, end))
+        }
+        start = i + 1
+    }
+    let end = out.len()
+    if first_last { fix_last(mut out.slice_mut(last, end)) }
+    fix_subphrases(mut out.slice_mut(begin, end))
+}
+
+fn titlecase(text: [u8], first_last: bool, keep_blank: bool) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(text.len())
+    let start = 0u64
+    let i = 0u64
+    while i <= text.len() {
+        if i < text.len() && text[i] != '\n' && text[i] != '\r' { i += 1; continue }
+        put_line(mut out, text[start..i], first_last)
+        if i == text.len() { break }
+        out.push('\n')
+        i += 1
+        if !keep_blank { while i < text.len() && (text[i] == '\n' || text[i] == '\r') { i += 1 } }
+        start = i
+    }
+    out
+}
+
+@export("titlecase_run")
+pub fn export_run(text: [u8], first_last: u32, keep_blank: u32, mut out: [u8]) -> i64 {
+    copy_out(titlecase(text, first_last == 1, keep_blank == 1), mut out)
+}
+
+priv fn title(text: str) -> Vec<u8> { titlecase(text, true, false) }
+
+test "small words" {
+    assert title("a tale of two cities") == b"A Tale of Two Cities"
+    assert title("what are you waiting for") == b"What Are You Waiting For"
+    assert title("this is it: the end of an era") == b"This Is It: The End of an Era"
+}
+
+test "names and capitals" {
+    assert title("mcdonald and o'reilly on the iPhone") == b"McDonald and O'Reilly on the iPhone"
+    assert title("THE U.S. GOVERNMENT") == b"The U.S. Government"
+    assert title("mr. smith and dr jones at example.com") == b"Mr. Smith and Dr Jones at example.com"
+    assert title("a dark-haired man/woman") == b"A Dark-Haired Man/Woman"
+}
+
+test "lines and empty text" {
+    assert title("") == b""
+    assert title("one\r\n\ntwo") == b"One\nTwo"
+    assert titlecase("one\n\ntwo", true, true) == b"One\n\nTwo"
+}

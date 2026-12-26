@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.370706,
+    "high": 5.6493348094496465,
+    "low": 4.108171953194004,
+    "original_ms": 7.130315,
+    "speedup": 5.201928787063017,
+    "task": "Parse 300 simple formulas"
+   },
+   {
+    "blood_ms": 1.00551525,
+    "high": 10.511044630502488,
+    "low": 9.649948274848008,
+    "original_ms": 9.909501,
+    "speedup": 9.855147398311464,
+    "task": "Parse 200 formulas with groups"
+   },
+   {
+    "blood_ms": 0.028519657754010695,
+    "high": 141.63358523632343,
+    "low": 117.00626457112965,
+    "original_ms": 3.772918,
+    "speedup": 132.29183998427953,
+    "task": "Parse one formula of 300 elements"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.3.2"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 711,
+  "failed": 0,
+  "refused": 1
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 711,
+  "failed": 0,
+  "refused": 1
+ }
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "mor_utm"
+    ffi: Ffi { symbols: ["utm_*"] }
+}

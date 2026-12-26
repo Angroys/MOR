@@ -1,0 +1,127 @@
+/// Reading NMEA 0183 sentences from GPS receivers, after the Python library pynmea2.
+namespace mor_pynmea2
+
+@derive(Copy, Eq, Show) pub enum Kind { Talker, Query, Proprietary }
+
+/// Where the parts of a sentence are. The data runs from `data` to `end`.
+@derive(Copy) struct Sentence { kind: Kind, start: u64, data: u64, end: u64 }
+
+@derive(Copy, Eq, Show) enum Problem { Malformed, Checksum, Missing }
+
+priv fn is_word(c: u8) -> bool {
+    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+/// The white space of Python's `\s`, for ASCII.
+priv fn is_space(c: u8) -> bool { c == ' ' || (c >= 9 && c <= 13) || (c >= 28 && c <= 31) }
+
+priv fn words(line: [u8], from: u64, count: u64) -> bool {
+    if from + count > line.len() { return false }
+    for c in line[from..from + count] { if !is_word(c) { return false } }
+    true
+}
+
+priv fn hex(c: u8) -> u64 {
+    if c >= '0' && c <= '9' { return (c - '0').to_u64() }
+    let low = c | 32
+    if low >= 'a' && low <= 'f' { (low - 'a').to_u64() + 10 } else { 16 }
+}
+
+fn checksum(text: [u8]) -> u64 {
+    let sum: u8 = 0
+    for c in text { sum = sum ^ c }
+    sum.to_u64()
+}
+
+fn parse(line: [u8], check: bool) -> Result<Sentence, Problem> {
+    let start: u64 = 0
+    while start < line.len() && is_space(line[start]) { start += 1 }
+    if start < line.len() && line[start] == '$' { start += 1 }
+    let end = std.bytes.find_byte(line, start, line.len(), '*')
+    let data = start
+    let kind = Kind.Talker
+    if start < line.len() && (line[start] == 'P' || line[start] == 'p') && words(line, start + 1, 3) {
+        kind = .Proprietary
+        data = start + 4
+    } else if words(line, start, 5) && start + 5 < line.len() && line[start + 5] == ',' {
+        // `CCGPQ,GGA` asks for a sentence, and has no data.
+        let query = (line[start + 4] | 32) == 'q' && words(line, start + 6, 3)
+        if query {
+            kind = .Query
+            data = start + 9
+        } else { data = start + 6 }
+    } else { return .Err(.Malformed) }
+    if end < line.len() {
+        if end + 2 >= line.len() { return .Err(.Malformed) }
+        let (high, low) = (hex(line[end + 1]), hex(line[end + 2]))
+        if high > 15 || low > 15 { return .Err(.Malformed) }
+        for c in line[end + 3..] { if !is_space(c) { return .Err(.Malformed) } }
+        if high * 16 + low != checksum(line[start..end]) { return .Err(.Checksum) }
+    } else if check { return .Err(.Missing) }
+    if kind == .Query && end > data { return .Err(.Malformed) }
+    .Ok(Sentence { kind, start, data, end })
+}
+
+/// Degrees from text such as `12319.943281`, which is 123 degrees and 19.943281 minutes. `.None` if it is not valid.
+fn degrees(text: [u8]) -> Option<f64> {
+    let end = text.len()
+    if end > 0 && text[end - 1] == '\n' { end -= 1 }
+    let dot = std.bytes.find_byte(text, 0, end, '.')
+    if dot < 3 || dot + 1 >= end { return .None }
+    for i in 0..end { if i != dot && (text[i] < '0' || text[i] > '9') { return .None } }
+    let whole = std.text.from_utf8_lossy(text[0..dot - 2])
+    let minutes = std.text.from_utf8_lossy(text[dot - 2..end])
+    .Some((std.num.parse_f64(whole) ?? 0.0) + (std.num.parse_f64(minutes) ?? 0.0) / 60.0)
+}
+
+/// Returns the kind (1 to 3) and the start, the data and the end in 20 bits each, or -1, -3 (wrong checksum) or -4 (no
+/// checksum).
+@export("nmea_parse")
+pub fn export_parse(line: [u8], check: bool) -> i64 {
+    if line.len() >= 1048576 { return -2 }
+    match parse(line, check) {
+        .Ok(s) => {
+            let kind: u64 = match s.kind { .Talker => 1, .Query => 2, .Proprietary => 3 }
+            (kind | (s.start << 2) | (s.data << 22) | (s.end << 42)).to_i64()
+        }
+        .Err(p) => match p { .Malformed => -1, .Checksum => -3, .Missing => -4 }
+    }
+}
+
+@export("nmea_checksum")
+pub fn export_checksum(text: [u8]) -> i64 { checksum(text).to_i64() }
+
+/// The degrees, or -1 if the text is not valid.
+@export("nmea_degrees")
+pub fn export_degrees(text: [u8]) -> f64 { degrees(text) ?? -1.0 }
+
+test "a position" {
+    let line = b"$GPGGA,184353.07,1929.045,S,02410.506,E,1,04,2.6,100.00,M,-33.9,M,,0000*6D"
+    let .Ok(s) = parse(line, true) else { assert false; return }
+    assert s.kind == .Talker && s.start == 1 && s.data == 7 && line[s.end] == '*'
+}
+
+test "wrong and missing checksums" {
+    assert export_parse(b"$GPGGA,1*00", false) == -3
+    assert export_parse(b"$GPGGA,1", true) == -4
+    assert export_parse(b"$GPGGA,1", false) > 0
+}
+
+test "queries and proprietary sentences" {
+    let .Ok(q) = parse(b"$CCGPQ,GGA", false) else { assert false; return }
+    assert q.kind == .Query
+    let .Ok(p) = parse(b"$PGRME,15.0,M", false) else { assert false; return }
+    assert p.kind == .Proprietary && p.data == 5
+}
+
+test "refuses other text" {
+    assert export_parse(b"hello", false) == -1
+    assert export_parse(b"", false) == -1
+    assert export_parse(b"$GPGGA,1*0", false) == -1
+}
+
+test "degrees and minutes" {
+    assert degrees(b"1929.045") == .Some(19.0 + 29.045 / 60.0)
+    assert degrees(b"29.045").is_none()
+    assert degrees(b"1929").is_none()
+}

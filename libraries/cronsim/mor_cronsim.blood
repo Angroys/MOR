@@ -1,0 +1,334 @@
+/// Finds the times of a cron expression as Debian's cron does, after the Python library cronsim by Pēteris Caune.
+namespace mor_cronsim
+
+priv const SECOND: u64 = 0
+priv const MINUTE: u64 = 1
+priv const HOUR: u64 = 2
+priv const DAY: u64 = 3
+priv const MONTH: u64 = 4
+priv const DOW: u64 = 5
+// The state is one bit set of values for each field, then the words below.
+/// Weekdays wanted only in the last week of the month.
+priv const DOW_LAST: u64 = 6
+/// For each week of the month from 1 to 5 the wanted weekdays.
+priv const DOW_NTH: u64 = 7
+/// 1 if day and weekday must both fit.
+priv const BOTH: u64 = 12
+priv const STATE: u64 = 13
+
+priv const LOW: [u64; 6] = [0, 0, 0, 1, 1, 0]
+priv const HIGH: [u64; 6] = [59, 59, 23, 31, 12, 7]
+/// The last day and the last working day of the month, in the set of days.
+priv const LAST: u64 = 1u64 << 62
+priv const LAST_WORKING: u64 = 1u64 << 63
+priv const MONTHS: str = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC"
+priv const DAYS: str = "SUNMONTUEWEDTHUFRISAT"
+
+priv fn find(s: [u8], c: u8) -> Option<u64> {
+    for i in 0..s.len() { if s[i] == c { return .Some(i) } }
+    .None
+}
+
+/// Digits only. Large numbers stop at a billion, which is out of range everywhere.
+priv fn number(s: [u8]) -> Option<u64> {
+    if s.is_empty() { return .None }
+    let n: u64 = 0
+    for c in s {
+        if c < '0' || c > '9' { return .None }
+        n = std.num.min(n * 10 + (c - '0').to_u64(), 1000000000)
+    }
+    .Some(n)
+}
+
+/// The place of a name of three letters in `names`.
+priv fn name(names: str, s: [u8]) -> Option<u64> {
+    if s.len() != 3 { return .None }
+    for i in 0..names.len() / 3 {
+        if names.byte(3 * i) == s[0] && names.byte(3 * i + 1) == s[1] && names.byte(3 * i + 2) == s[2] { return .Some(i) }
+    }
+    .None
+}
+
+priv fn value(f: u64, s: [u8]) -> Option<u64> {
+    if f == MONTH { if name(MONTHS, s) is .Some(i) { return .Some(i + 1) } }
+    if f == DOW { if name(DAYS, s) is .Some(i) { return .Some(i) } }
+    let .Some(n) = number(s) else { return .None }
+    if n < LOW[f] || n > HIGH[f] { .None } else { .Some(n) }
+}
+
+/// Every `step`-th value of a set, from its first one.
+priv fn every(set: u64, step: u64) -> u64 {
+    let out: u64 = 0
+    let k: u64 = 0
+    for i in 0..60u64 {
+        if (set >> i) & 1 == 1 {
+            if k % step == 0 { out |= 1u64 << i }
+            k += 1
+        }
+    }
+    out
+}
+
+/// `low` to `high`, both included.
+priv fn range(low: u64, high: u64) -> u64 { (std.u64.MAX >> (63 - high)) & (std.u64.MAX << low) }
+
+/// A value, a range or a star, without a list or a step.
+priv fn plain(f: u64, s: [u8]) -> Option<u64> {
+    if s.len() == 1 && s[0] == '*' { return .Some(range(LOW[f], HIGH[f])) }
+    if find(s, '-') is .Some(at) {
+        let .Some(low) = value(f, s[..at]) else { return .None }
+        let .Some(high) = value(f, s[at + 1..]) else { return .None }
+        return if high < low { .None } else { .Some(range(low, high)) }
+    }
+    if f == DAY && s.len() == 2 && s[0] == 'L' && s[1] == 'W' { return .Some(LAST_WORKING) }
+    if f == DAY && s.len() == 1 && s[0] == 'L' { return .Some(LAST) }
+    let .Some(v) = value(f, s) else { return .None }
+    .Some(1u64 << v)
+}
+
+/// One part of a list. False if it is not valid.
+priv fn item(mut state: [u64], f: u64, s: [u8]) -> bool {
+    if f == DOW {
+        if find(s, 'L').is_some() {
+            let .Some(n) = number(s[..s.len() - 1]) else { return false }
+            if n > 7 { return false }
+            state[DOW_LAST] |= 1u64 << n
+            return true
+        }
+        if find(s, '#') is .Some(at) {
+            let week = number(s[at + 1..]) ?? 0
+            if week < 1 || week > 5 { return false }
+            let .Some(day) = value(f, s[..at]) else { return false }
+            state[DOW_NTH + week - 1] |= 1u64 << day
+            return true
+        }
+    }
+    let .Some(at) = find(s, '/') else {
+        let .Some(set) = plain(f, s) else { return false }
+        state[f] |= set
+        return true
+    }
+    let step = number(s[at + 1..]) ?? 0
+    if step == 0 { return false }
+    let term = s[..at]
+    let .Some(set) = plain(f, term) else { return false }
+    if set == LAST || set == LAST_WORKING { state[f] |= set }
+    else if std.u64.popcount(set) == 1 && find(term, '-').is_none() {
+        state[f] |= every(range(std.u64.trailing_zeros(set), HIGH[f]), step)
+    } else { state[f] |= every(set, step) }
+    true
+}
+
+/// Reads six fields with one space between them.
+fn parse(text: [u8], mut state: [u64]) -> bool {
+    let f: u64 = 0
+    let from: u64 = 0
+    let star = false
+    for i in 0..text.len() + 1 {
+        let end = i == text.len() || text[i] == ' '
+        if !end && text[i] != ',' { continue }
+        if f > 5 { return false }
+        if !item(mut state, f, text[from..i]) { return false }
+        from = i + 1
+        if end { f += 1 }
+    }
+    if f != 6 { return false }
+    // As in Debian, a star at the start of one of the two days asks for both.
+    let k: u64 = 0
+    let start = true
+    for c in text {
+        if start && (k == DAY || k == DOW) && c == '*' { star = true }
+        start = c == ' '
+        if start { k += 1 }
+    }
+    state[BOTH] = if star { 1 } else { 0 }
+    // 7 is Sunday too.
+    for i in DOW..BOTH { state[i] = (state[i] | (state[i] >> 7)) & 127 }
+    if star && state[DAY] & (LAST | LAST_WORKING) == 0 {
+        let first = std.u64.trailing_zeros(state[DAY])
+        // No month of the list is long enough.
+        let longest: u64 = if state[MONTH] & 0b1010110101010 != 0 { 31 } else if state[MONTH] & 0b0101001010000 != 0 { 30 } else { 29 }
+        if first > longest { return false }
+    }
+    true
+}
+
+@derive(Copy) priv struct Date { year: i64, month: i64, day: i64 }
+
+priv fn days_of(year: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { year - 1 } else { year }
+    let era = std.i64.div_floor(y, 400)
+    let yoe = y - era * 400
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+priv fn date_of(days: i64) -> Date {
+    let z = days + 719468
+    let era = std.i64.div_floor(z, 146097)
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = yoe + era * 400 + (if month <= 2 { 1i64 } else { 0i64 })
+    Date { year, month, day: doy - (153 * mp + 2) / 5 + 1 }
+}
+
+priv fn month_length(y: i64, m: i64) -> i64 {
+    if m == 2 { if y % 400 == 0 || (y % 4 == 0 && y % 100 != 0) { 29 } else { 28 } }
+    else if m == 4 || m == 6 || m == 9 || m == 11 { 30 } else { 31 }
+}
+
+/// Sunday is 0.
+priv fn weekday(days: i64) -> i64 { (days + 719468 + 3) % 7 }
+
+priv fn has(set: u64, i: i64) -> bool { (set >> i.to_u64()) & 1 == 1 }
+
+priv fn fits(s: [u64], days: i64, day: i64, last: i64) -> bool {
+    let w = weekday(days)
+    let by_day = has(s[DAY], day) || (s[DAY] & LAST != 0 && day == last)
+        || (s[DAY] & LAST_WORKING != 0 && day == last - (match weekday(days + last - day) { 0 => 2, 6 => 1, _ => 0 }))
+    let by_weekday = has(s[DOW], w) || (has(s[DOW_LAST], w) && day + 7 > last) || has(s[DOW_NTH + ((day - 1) / 7).to_u64()], w)
+    if s[BOTH] == 1 { by_day && by_weekday } else { by_day || by_weekday }
+}
+
+priv const FOUND: i64 = 1
+/// Nothing within 50 years.
+priv const STOP: i64 = 2
+/// Over the first or last day of Python's calendar.
+priv const OVER: i64 = 3
+priv const FIRST_DAY: i64 = -719162
+priv const LAST_DAY: i64 = 2932896
+
+/// The next allowed value from `x` on, or -1.
+priv fn up(set: u64, x: i64) -> i64 {
+    let rest = set & (std.u64.MAX << x.to_u64())
+    if rest == 0 { -1 } else { std.u64.trailing_zeros(rest).to_i64() }
+}
+
+/// The last allowed value up to `x`, or -1.
+priv fn down(set: u64, x: i64) -> i64 {
+    let rest = set & (std.u64.MAX >> (63 - x.to_u64()))
+    if rest == 0 { -1 } else { 63 - std.u64.leading_zeros(rest).to_i64() }
+}
+
+/// The time of day at or after `t`, or -1 if it is on the next day.
+priv fn time_up(s: [u64], t: i64) -> i64 {
+    let (h, m) = (t / 3600, t / 60 % 60)
+    if has(s[HOUR], h) {
+        if has(s[MINUTE], m) {
+            let second = up(s[SECOND], t % 60)
+            if second >= 0 { return h * 3600 + m * 60 + second }
+        }
+        if m < 59 {
+            let minute = up(s[MINUTE], m + 1)
+            if minute >= 0 { return h * 3600 + minute * 60 + up(s[SECOND], 0) }
+        }
+    }
+    let hour = if h < 23 { up(s[HOUR], h + 1) } else { -1 }
+    if hour < 0 { -1 } else { hour * 3600 + up(s[MINUTE], 0) * 60 + up(s[SECOND], 0) }
+}
+
+priv fn time_down(s: [u64], t: i64) -> i64 {
+    let (h, m) = (t / 3600, t / 60 % 60)
+    if has(s[HOUR], h) {
+        if has(s[MINUTE], m) {
+            let second = down(s[SECOND], t % 60)
+            if second >= 0 { return h * 3600 + m * 60 + second }
+        }
+        if m > 0 {
+            let minute = down(s[MINUTE], m - 1)
+            if minute >= 0 { return h * 3600 + minute * 60 + down(s[SECOND], 59) }
+        }
+    }
+    let hour = if h > 0 { down(s[HOUR], h - 1) } else { -1 }
+    if hour < 0 { -1 } else { hour * 3600 + down(s[MINUTE], 59) * 60 + down(s[SECOND], 59) }
+}
+
+/// The first time from `start` on that fits, or the last one before it. Times are seconds since 1970 in local time.
+/// Returns the time and whether it fits; after a stop it is where the search ended.
+fn search(s: [u64], start: i64, back: bool) -> (i64, i64) {
+    let days = std.i64.div_floor(start, 86400)
+    let second = start - days * 86400
+    if days < FIRST_DAY || days > LAST_DAY { return (start, OVER) }
+    let first_year = date_of(days).year
+    // Of a day that is not the first one, everything is still to come.
+    let whole: i64 = if back { 86399 } else { 0 }
+    let d = date_of(days)
+    loop {
+        let moved = false
+        while !has(s[MONTH], d.month) {
+            moved = true
+            if back { d = if d.month == 1 { Date { year: d.year - 1, month: 12, day: 31 } } else { Date { month: d.month - 1, ..d } } }
+            else { d = if d.month == 12 { Date { year: d.year + 1, month: 1, day: 1 } } else { Date { month: d.month + 1, ..d } } }
+            if d.year < 1 || d.year > 9999 { return (start, OVER) }
+        }
+        let last = month_length(d.year, d.month)
+        if moved {
+            d.day = if back { last } else { 1 }
+            days = days_of(d.year, d.month, d.day)
+            second = whole
+        }
+        if (if back { d.year < first_year - 50 } else { d.year > first_year + 50 }) { return (days * 86400 + second, STOP) }
+        while d.day >= 1 && d.day <= last {
+            if fits(s, days, d.day, last) {
+                let t = if back { time_down(s, second) } else { time_up(s, second) }
+                if t >= 0 { return (days * 86400 + t, FOUND) }
+            }
+            second = whole
+            let step: i64 = if back { -1 } else { 1 }
+            days += step
+            d.day += step
+        }
+        if days < FIRST_DAY || days > LAST_DAY { return (start, OVER) }
+        d = date_of(days)
+    }
+}
+
+/// 1 if the expression is valid, or -1.
+@export("cronsim_parse")
+pub fn export_parse(text: [u8], mut state: [u64]) -> i64 {
+    if state.len() < STATE { return -1 }
+    if parse(text, mut state) { 1 } else { -1 }
+}
+
+/// Four times the time found, plus the outcome: 1 found, 2 nothing in 50 years, 3 out of Python's calendar.
+@export("cronsim_search")
+pub fn export_search(state: [u64], start: i64, back: bool) -> i64 {
+    let (t, outcome) = search(state, start, back)
+    t * 4 + outcome
+}
+
+priv fn next(text: str, start: i64, back: bool) -> i64 {
+    let s: [u64; 13] = [0; 13]
+    if !parse(std.bytes.of_str(text).view_of(), mut s) { return -1 }
+    let (t, outcome) = search(s, start, back)
+    if outcome == FOUND { t } else { -outcome }
+}
+
+// 1704067200 is Monday, 1 January 2024.
+test "forward" {
+    assert next("0 0 0 L 2 *", 1704067200, false) == 1704067200 + 59 * 86400
+    assert next("0 */15 9-17 * * MON-FRI", 1704067201, false) == 1704067200 + 9 * 3600
+    assert next("0 0 0 * * FRI#2", 1704067200, false) == 1704067200 + 11 * 86400
+    assert next("0 0 0 * * 5L", 1704067200, false) == 1704067200 + 25 * 86400
+    assert next("0 0 0 LW 3 *", 1704067200, false) == 1704067200 + 88 * 86400
+    assert next("0 0 0 13 * FRI", 1704067200, false) == 1704067200 + 4 * 86400
+}
+
+test "backward" {
+    assert next("0 0 0 1 * *", 1704067199, true) == 1704067200 - 31 * 86400
+    assert next("0 0 0 29 2 *", 1704067199, true) == 1582934400
+    assert next("*/7 * * * * *", 1704067199, true) == 1704067200 - 4
+}
+
+test "refuses" {
+    for bad in ["", "0 * * * *", "0 60 * * * *", "0 * * 0 * *", "0 */0 * * * *", "0 a * * * *", "0 * * * * MON#6", "0 0 0 31 2,4 *",
+                "0 1,,2 * * * *", "0 * * L-3 * *", "0 5-1 * * * *", "0 * * * * * *"] {
+        assert next(bad, 0, false) == -1
+    }
+    // A weekday alone would do here, so the first is fine. The second is never true.
+    assert next("0 0 0 31 2 MON", 1704067200, false) == 1704067200 + 35 * 86400
+    assert next("0 0 0 30 2 0#5", 1704067200, false) > 0
+}

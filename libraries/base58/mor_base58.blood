@@ -1,0 +1,93 @@
+/// Base58 with the Bitcoin alphabet, after the Python library base58.
+namespace mor_base58
+
+priv const ALPHABET: [u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+fn encode(data: [u8]) -> Vec<u8> {
+    let zeros: u64 = 0
+    while zeros < data.len() && data[zeros] == 0 { zeros += 1 }
+    // Limbs in base 58^5, lowest first.
+    let limbs: Vec<u64> = []
+    for i in zeros..data.len() {
+        let carry = data[i].to_u64()
+        for j in 0..limbs.len() {
+            let x = limbs[j] * 256 + carry
+            limbs[j] = x % 656356768
+            carry = x / 656356768
+        }
+        if carry > 0 { limbs.push(carry) }
+    }
+    let digits: Vec<u8> = []
+    for limb in limbs {
+        let x = limb
+        for _ in 0..5 {
+            digits.push((x % 58).to_u8())
+            x = x / 58
+        }
+    }
+    while digits.len() > 0 && digits[digits.len() - 1] == 0 { digits.truncate(digits.len() - 1) }
+    let out: Vec<u8> = Vec.filled<u8>(zeros, '1')
+    for i in 0..digits.len() { out.push(ALPHABET[digits[digits.len() - 1 - i].to_u64()]) }
+    out
+}
+
+/// `.None` if a character is not in the alphabet.
+fn decode(text: [u8]) -> Option<Vec<u8>> {
+    let map: [u8; 256] = [255; 256]
+    for i in 0..58u64 { map[ALPHABET[i].to_u64()] = i.to_u8() }
+    let zeros: u64 = 0
+    while zeros < text.len() && text[zeros] == '1' { zeros += 1 }
+    let limbs: Vec<u64> = []
+    for i in zeros..text.len() {
+        let digit = map[text[i].to_u64()]
+        if digit == 255 { return .None }
+        let carry = digit.to_u64()
+        for j in 0..limbs.len() {
+            let x = limbs[j] * 58 + carry
+            limbs[j] = x & 0xffffffff
+            carry = x >> 32
+        }
+        if carry > 0 { limbs.push(carry) }
+    }
+    let low: Vec<u8> = []
+    for limb in limbs {
+        for k in 0..4u64 { low.push(((limb >> (8 * k)) & 255).to_u8()) }
+    }
+    while low.len() > 0 && low[low.len() - 1] == 0 { low.truncate(low.len() - 1) }
+    let out: Vec<u8> = Vec.filled<u8>(zeros, 0)
+    for i in 0..low.len() { out.push(low[low.len() - 1 - i]) }
+    .Some(out)
+}
+
+@export("base58_encode")
+pub fn export_encode(data: [u8], mut out: [u8]) -> i64 { copy_out(encode(data), mut out) }
+
+@export("base58_decode")
+pub fn export_decode(text: [u8], mut out: [u8]) -> i64 {
+    match decode(text) { .Some(v) => copy_out(v, mut out), .None => -1 }
+}
+
+test "known values" {
+    assert encode(b"hello world") == b"StV1DL6CwTryKyV"
+    assert encode(b"\0\0hello world") == b"11StV1DL6CwTryKyV"
+    assert encode(b"").len() == 0
+}
+
+test "round trip" {
+    let data: Vec<u8> = []
+    for i in 0..200u64 {
+        let text = encode(data)
+        let .Some(back) = decode(text) else { assert false; return }
+        assert back == data
+        data.push((i * 7 % 256).to_u8())
+    }
+}
+
+test "refuses characters outside the alphabet" {
+    assert decode(b"0OIl").is_none()
+}

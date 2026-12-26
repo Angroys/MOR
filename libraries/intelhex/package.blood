@@ -1,0 +1,4 @@
+Package {
+    name: "mor_intelhex"
+    ffi: Ffi { symbols: ["intelhex_*"] }
+}

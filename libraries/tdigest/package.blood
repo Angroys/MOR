@@ -1,0 +1,4 @@
+Package {
+    name: "mor_tdigest"
+    ffi: Ffi { symbols: ["tdigest_*"] }
+}

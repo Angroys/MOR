@@ -1,0 +1,83 @@
+/// Natural sort order, after the Python library natsort by Seth M. Morton: "a2" comes before "a10".
+namespace mor_natsort
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+priv fn fold(b: u8, ignore_case: bool) -> u8 { if ignore_case && b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+/// Compares text and numbers in turns. UTF-8 bytes have the same order as the characters.
+fn compare(a: [u8], b: [u8], ignore_case: bool) -> Ordering {
+    let i = 0u64
+    let j = 0u64
+    while true {
+        // The text up to the next number.
+        while i < a.len() && j < b.len() && !is_digit(a[i]) && !is_digit(b[j]) {
+            let x = fold(a[i], ignore_case)
+            let y = fold(b[j], ignore_case)
+            if x != y { return x.cmp(y) }
+            i += 1
+            j += 1
+        }
+        // One text part ends: at the end, or at a number. The shorter part comes first.
+        let text_a = i < a.len() && !is_digit(a[i])
+        let text_b = j < b.len() && !is_digit(b[j])
+        if text_a { return Ordering.Greater }
+        if text_b { return Ordering.Less }
+        if i == a.len() || j == b.len() {
+            return (a.len() - i).cmp(b.len() - j)
+        }
+        while i < a.len() && a[i] == '0' { i += 1 }
+        while j < b.len() && b[j] == '0' { j += 1 }
+        let start_a = i
+        let start_b = j
+        while i < a.len() && is_digit(a[i]) { i += 1 }
+        while j < b.len() && is_digit(b[j]) { j += 1 }
+        if i - start_a != j - start_b { return (i - start_a).cmp(j - start_b) }
+        let order = std.bytes.cmp(a[start_a..i], b[start_b..j])
+        if order != Ordering.Equal { return order }
+    }
+    Ordering.Equal
+}
+
+/// The positions of the lines of `text` in sorted order. Equal lines keep their order.
+fn order(text: [u8], ignore_case: bool, reverse: bool) -> Vec<u32> {
+    let starts: Vec<(u64, u64)> = []
+    let start = 0u64
+    for i in 0..text.len() + 1 {
+        if i == text.len() || text[i] == '\n' { starts.push((start, i)); start = i + 1 }
+    }
+    let places: Vec<u32> = []
+    for i in 0..starts.len() { places.push(i.to_u32()) }
+    places.sort_by { (x: u32, y: u32) -> Ordering =>
+        let (a, b) = (starts[x.to_u64()], starts[y.to_u64()])
+        let found = if reverse { compare(text[b.0..b.1], text[a.0..a.1], ignore_case) } else {
+            compare(text[a.0..a.1], text[b.0..b.1], ignore_case)
+        }
+        if found == Ordering.Equal { x.cmp(y) } else { found }
+    }
+    places
+}
+
+@export("natsort_order")
+pub fn export_order(text: [u8], ignore_case: u32, reverse: u32, mut out: [u32]) -> i64 {
+    let places = order(text, ignore_case == 1, reverse == 1)
+    if places.len() <= out.len() { for i in 0..places.len() { out[i] = places[i] } }
+    places.len().to_i64()
+}
+
+test "numbers count as numbers" {
+    assert order("a10\na9\na1", false, false) == [2u32, 1u32, 0u32]
+    assert compare("1.10", "1.9", false) == Ordering.Greater
+    assert compare("a", "a1", false) == Ordering.Less
+    assert compare("a1b", "ab", false) == Ordering.Less
+}
+
+test "equal keys keep their order" {
+    assert order("a01\na1\na001", false, false) == [0u32, 1u32, 2u32]
+    assert order("a01\na1\nb\na001", false, true) == [2u32, 0u32, 1u32, 3u32]
+}
+
+test "case and empty lines" {
+    assert compare("Banana", "apple", false) == Ordering.Less
+    assert compare("Banana", "apple", true) == Ordering.Greater
+    assert order("b\n\na", false, false) == [1u32, 2u32, 0u32]
+}

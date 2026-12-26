@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.1804135,
+    "high": 1.603311318627109,
+    "low": 1.4579770750141248,
+    "original_ms": 1.77811325,
+    "speedup": 1.5063477755888086,
+    "task": "Encode 500 UUIDs"
+   },
+   {
+    "blood_ms": 1.6812986,
+    "high": 3.1329461487965697,
+    "low": 2.595348232168052,
+    "original_ms": 4.844177,
+    "speedup": 2.881211582523176,
+    "task": "Decode 500 texts"
+   },
+   {
+    "blood_ms": 0.007037317169069463,
+    "high": 1.239010376754566,
+    "low": 1.1060346228241684,
+    "original_ms": 0.007979766917293234,
+    "speedup": 1.1339217382962419,
+    "task": "New UUID from a name"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.0.13"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 453,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 453,
+  "failed": 0,
+  "refused": 0
+ }
+}

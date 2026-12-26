@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.1647522857142856,
+    "high": 1.1569197790682553,
+    "low": 0.9812576490167726,
+    "original_ms": 1.2562133333333332,
+    "speedup": 1.0785240335999504,
+    "task": "300 angles to matrices, one by one"
+   },
+   {
+    "blood_ms": 1.2863732857142858,
+    "high": 1.9781124527461311,
+    "low": 1.7801932187424379,
+    "original_ms": 2.48395,
+    "speedup": 1.9309713810021596,
+    "task": "300 quaternions to angles"
+   },
+   {
+    "blood_ms": 1.75336425,
+    "high": 3.515101107241254,
+    "low": 2.8301409704230025,
+    "original_ms": 5.386285,
+    "speedup": 3.071971497080541,
+    "task": "Rotate a vector by 300 quaternions"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.4.2"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 753,
+  "failed": 0,
+  "refused": 3
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 753,
+  "failed": 0,
+  "refused": 3
+ }
+}

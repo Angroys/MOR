@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.830252,
+    "high": 2.5857498687145593,
+    "low": 2.048881049228303,
+    "original_ms": 1.957068,
+    "speedup": 2.357197573748693,
+    "task": "Digest 20 new proteins with trypsin"
+   },
+   {
+    "blood_ms": 0.09246356,
+    "high": 1.797273494745204,
+    "low": 1.6195170350060326,
+    "original_ms": 0.15416853333333333,
+    "speedup": 1.6673436901340737,
+    "task": "Semi-specific digestion of a new protein"
+   },
+   {
+    "blood_ms": 0.9985445,
+    "high": 0.782387679905151,
+    "low": 0.6993936910525761,
+    "original_ms": 0.7415841999999999,
+    "speedup": 0.7426651491245507,
+    "task": "Masses of 500 peptides, one call each"
+   },
+   {
+    "blood_ms": 0.020279035714285715,
+    "high": 0.0272471507706147,
+    "low": 0.023236493952730183,
+    "original_ms": 0.0005116454668470907,
+    "speedup": 0.025230266076540234,
+    "task": "Digest the same protein again"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "5.0.2"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 1415,
+  "failed": 0,
+  "refused": 6
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 1415,
+  "failed": 0,
+  "refused": 6
+ }
+}

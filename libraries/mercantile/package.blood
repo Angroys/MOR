@@ -1,0 +1,4 @@
+Package {
+    name: "mor_mercantile"
+    ffi: Ffi { symbols: ["mercantile_*"] }
+}

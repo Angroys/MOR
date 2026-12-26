@@ -1,0 +1,247 @@
+/// Durations written by people, after the Python library pytimeparse.
+namespace mor_pytimeparse
+
+/// Weeks, days, hours, minutes and seconds. Empty means that the text does not name it.
+priv struct Parts { at: [u64; 5], end: [u64; 5], given: [bool; 5] }
+
+priv const SECONDS: [i64; 5] = [604800, 86400, 3600, 60, 1]
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+priv fn is_space(c: u8) -> bool { c == ' ' || (c >= 9 && c <= 13) || (c >= 28 && c <= 31) }
+priv fn at(text: [u8], i: u64) -> u8 { if i < text.len() { text[i] } else { 0 } }
+
+priv fn skip(text: [u8], from: u64) -> u64 {
+    let i = from
+    while i < text.len() && is_space(text[i]) { i += 1 }
+    i
+}
+
+priv fn word(text: [u8], from: u64, name: [u8]) -> bool {
+    if from + name.len() > text.len() { return false }
+    for i in 0..name.len() { if (text[from + i] | 32) != name[i] { return false } }
+    true
+}
+
+/// Which unit starts here, and how long its name is. Tries long names first.
+priv fn unit(text: [u8], i: u64) -> (u64, u64) {
+    if word(text, i, b"weeks") { return (0, 5) }
+    if word(text, i, b"week") { return (0, 4) }
+    if word(text, i, b"wks") { return (0, 3) }
+    if word(text, i, b"wk") { return (0, 2) }
+    if word(text, i, b"w") { return (0, 1) }
+    if word(text, i, b"days") { return (1, 4) }
+    if word(text, i, b"day") || word(text, i, b"dys") { return (1, 3) }
+    if word(text, i, b"dy") { return (1, 2) }
+    if word(text, i, b"d") { return (1, 1) }
+    if word(text, i, b"hours") { return (2, 5) }
+    if word(text, i, b"hour") { return (2, 4) }
+    if word(text, i, b"hrs") { return (2, 3) }
+    if word(text, i, b"hr") { return (2, 2) }
+    if word(text, i, b"h") { return (2, 1) }
+    if word(text, i, b"minutes") { return (3, 7) }
+    if word(text, i, b"minute") { return (3, 6) }
+    if word(text, i, b"mins") { return (3, 4) }
+    if word(text, i, b"min") { return (3, 3) }
+    if word(text, i, b"m") { return (3, 1) }
+    if word(text, i, b"seconds") { return (4, 7) }
+    if word(text, i, b"second") { return (4, 6) }
+    if word(text, i, b"secs") { return (4, 4) }
+    if word(text, i, b"sec") { return (4, 3) }
+    if word(text, i, b"s") { return (4, 1) }
+    (5, 0)
+}
+
+priv fn none() -> Parts { Parts { at: [0; 5], end: [0; 5], given: [false; 5] } }
+
+priv fn set(mut p: Parts, k: u64, from: u64, to: u64) {
+    p.at[k] = from
+    p.end[k] = to
+    p.given[k] = true
+}
+
+/// Numbers with units, in the order from large to small. Stops before anything else and returns where.
+priv fn with_units(text: [u8], mut p: Parts, last: u64) -> u64 {
+    let i = skip(text, 0)
+    let next: u64 = 0
+    while true {
+        let j = i
+        while j < text.len() && (is_digit(text[j]) || text[j] == '.') { j += 1 }
+        if j == i { return i }
+        let (k, length) = unit(text, skip(text, j))
+        if k < next || k > last { return i }
+        set(mut p, k, i, j)
+        i = skip(text, skip(text, j) + length)
+        if k < 4 && (at(text, i) == ',' || at(text, i) == '/') { i = skip(text, i + 1) }
+        next = k + 1
+        if next > last { return i }
+    }
+    i
+}
+
+priv fn digits(text: [u8], from: u64) -> u64 {
+    let i = from
+    while i < text.len() && is_digit(text[i]) { i += 1 }
+    i - from
+}
+
+/// Two digits, and perhaps a dot and more digits, up to the end of the text.
+priv fn clock_seconds(text: [u8], from: u64, mut p: Parts) -> bool {
+    if digits(text, from) != 2 { return false }
+    let i = from + 2
+    if at(text, i) == '.' {
+        let n = digits(text, i + 1)
+        if n == 0 { return false }
+        i += n + 1
+    }
+    if skip(text, i) != text.len() { return false }
+    set(mut p, 4, from, i)
+    true
+}
+
+/// Digits, a colon and more, from unit `first` on. A day may end in a dash.
+priv fn clock(text: [u8], from: u64, first: u64, mut p: Parts) -> bool {
+    let i = from
+    for k in first..4 {
+        let n = digits(text, i)
+        if n == 0 || (k > first && n != 2) || (first == 3 && n > 2) { return false }
+        set(mut p, k, i, i + n)
+        i += n
+        let c = at(text, i)
+        if c != ':' && !(k == 1 && c == '-') { return false }
+        i += 1
+    }
+    clock_seconds(text, i, mut p)
+}
+
+/// A number with at most one dot: its whole part and its part after the dot in units of 10^-9.
+/// The code is 1 for good, 0 for no number and -2 for too many digits.
+priv fn decimal(text: [u8]) -> (i64, i64, i64) {
+    let whole: i64 = 0
+    let part: i64 = 0
+    let dots: u64 = 0
+    let before: u64 = 0
+    let after: u64 = 0
+    let long = false
+    for c in text {
+        if c == '.' { dots += 1; continue }
+        if before >= 12 && dots == 0 || after >= 9 { long = true; continue }
+        if dots == 0 {
+            whole = whole * 10 + (c - '0').to_i64()
+            before += 1
+        } else {
+            part = part * 10 + (c - '0').to_i64()
+            after += 1
+        }
+    }
+    if dots > 1 || before + after == 0 { return (0, 0, 0) }
+    if long { return (0, 0, -2) }
+    for _ in after..9 { part = part * 10 }
+    (whole, part, 1)
+}
+
+priv fn has_dot(text: [u8]) -> bool {
+    for c in text { if c == '.' { return true } }
+    false
+}
+
+/// 0 for no duration, 1 for a whole number of seconds, 2 for one with a part, and -2 for too many digits.
+priv fn value(text: [u8], p: Parts, mut out: [f64]) -> i64 {
+    let whole: i64 = 0
+    let part: i64 = 0
+    let sum: f64 = 0.0
+    let exact = !(p.given[4] && has_dot(text[p.at[4]..p.end[4]]))
+    for k in 0..5u64 {
+        if !p.given[k] { continue }
+        let one = text[p.at[k]..p.end[k]]
+        let (a, b, code) = decimal(one)
+        if code == 0 { return 0 }
+        if exact && code < 0 { return code }
+        if exact {
+            whole += SECONDS[k] * a
+            part += SECONDS[k] * b
+        } else {
+            let number: Vec<u8> = ['0']
+            number.push_bytes(one)
+            number.push('0')
+            if !has_dot(one) { number.truncate(number.len() - 1) }
+            sum = sum + SECONDS[k].to_f64() * (std.num.parse_f64_bytes(number) ?? 0.0)
+        }
+    }
+    out[0] = if exact { (whole + part / 1000000000).to_f64() } else { sum }
+    if exact { 1 } else { 2 }
+}
+
+/// The seconds of `text`, which has no sign and no space in front.
+@export("pytimeparse_parse")
+pub fn export_parse(text: [u8], minutes: bool, mut out: [f64]) -> i64 { parse(text, minutes, mut out) }
+
+fn parse(text: [u8], minutes: bool, mut out: [f64]) -> i64 {
+    if text.len() == 0 { return 0 }
+    let p = none()
+    if with_units(text, mut p, 4) == text.len() {
+        let r = value(text, p, mut out)
+        if r != 0 { return r }
+    }
+    p = none()
+    if clock(text, 0, 3, mut p) {
+        if minutes && !has_dot(text) {
+            // With minutes as the smallest unit, 1:30 means hours and minutes.
+            let q = none()
+            set(mut q, 2, p.at[3], p.end[3])
+            set(mut q, 3, p.at[4], p.end[4])
+            return value(text, q, mut out)
+        }
+        return value(text, p, mut out)
+    }
+    p = none()
+    let from = with_units(text, mut p, 1)
+    if clock(text, from, 2, mut p) {
+        let r = value(text, p, mut out)
+        if r != 0 { return r }
+    }
+    p = none()
+    if clock(text, 0, 1, mut p) { return value(text, p, mut out) }
+    p = none()
+    if text[0] == ':' && clock_seconds(text, 1, mut p) { return value(text, p, mut out) }
+    0
+}
+
+priv fn seconds(text: [u8]) -> f64 {
+    let out: [f64; 1] = [-1.0]
+    let r = parse(text, false, mut out)
+    if r == 0 { -1.0 } else { out[0] }
+}
+
+test "units and clocks" {
+    assert seconds(b"32m") == 1920.0
+    assert seconds(b"2h32m") == 9120.0
+    assert seconds(b"3d2h32m") == 268320.0
+    assert seconds(b"1w3d2h32m") == 873120.0
+    assert seconds(b"1 w, 3 d, 2 h, 32 m") == 873120.0
+    assert seconds(b"4:13") == 253.0
+    assert seconds(b"4:13:02.266") == 15182.266
+    assert seconds(b"2:04:13:02.266") == 187982.266
+    assert seconds(b"2 days,  4:13:02") == 187982.0
+    assert seconds(b":22") == 22.0
+}
+
+test "parts of a unit" {
+    assert seconds(b"1.2 minutes") == 72.0
+    assert seconds(b"1.75 s") == 1.75
+    assert seconds(b"5. h") == 18000.0
+}
+
+test "no durations" {
+    assert seconds(b"") == -1.0
+    assert seconds(b"abc") == -1.0
+    assert seconds(b"1.2.3 h") == -1.0
+    assert seconds(b"2 m 1 h") == -1.0
+    assert seconds(b"10") == -1.0
+    assert seconds(b"123:10") == -1.0
+}
+
+test "minutes as the smallest unit" {
+    let out: [f64; 1] = [0.0]
+    assert parse(b"1:30", true, mut out) == 1
+    assert out[0] == 5400.0
+}

@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.08729819318181818,
+    "high": 6.467343226482466,
+    "low": 4.935880502949888,
+    "original_ms": 0.5211824666666667,
+    "speedup": 5.970140362254538,
+    "task": "Read a project file of 39 lines"
+   },
+   {
+    "blood_ms": 1.40395,
+    "high": 14.229143390446165,
+    "low": 12.277547152076217,
+    "original_ms": 18.105557,
+    "speedup": 12.896155133729835,
+    "task": "Read a lock file of 1,800 lines"
+   },
+   {
+    "blood_ms": 0.005071593073593074,
+    "high": 1.8016739889501379,
+    "low": 1.5443719787283685,
+    "original_ms": 0.008386276515151517,
+    "speedup": 1.6535783517051947,
+    "task": "Read `a = 1`"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.10.2"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 12871,
+  "failed": 0,
+  "refused": 448
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 12878,
+  "failed": 0,
+  "refused": 441
+ }
+}

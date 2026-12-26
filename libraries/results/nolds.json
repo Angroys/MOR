@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.4187336666666668,
+    "high": 56.9483115391815,
+    "low": 50.8019310589103,
+    "original_ms": 77.298235,
+    "speedup": 54.483964690577345,
+    "task": "Sample entropy of 1,000 values"
+   },
+   {
+    "blood_ms": 0.8029114,
+    "high": 15.468424917927047,
+    "low": 14.41327144952602,
+    "original_ms": 12.030901,
+    "speedup": 14.984095380885114,
+    "task": "Correlation dimension of 400 values"
+   },
+   {
+    "blood_ms": 0.15429815555555557,
+    "high": 1123.2333830277328,
+    "low": 991.1073675208978,
+    "original_ms": 168.471942,
+    "speedup": 1091.8597269903278,
+    "task": "Fluctuation analysis of 1,000 values"
+   },
+   {
+    "blood_ms": 0.009862641176470588,
+    "high": 46.62096555815995,
+    "low": 41.425884121588,
+    "original_ms": 0.44167194444444446,
+    "speedup": 44.78231911124843,
+    "task": "Sample entropy of 20 values"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.6.3"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 362,
+  "failed": 0,
+  "refused": 2
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 362,
+  "failed": 0,
+  "refused": 2
+ }
+}

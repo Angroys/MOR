@@ -1,0 +1,4 @@
+Package {
+    name: "mor_blurhash"
+    ffi: Ffi { symbols: ["blurhash_*"] }
+}

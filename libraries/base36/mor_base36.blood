@@ -1,0 +1,183 @@
+/// Base 36 text for whole numbers, after the Python library base36.
+namespace mor_base36
+
+priv const ALPHABET: [u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz"
+/// 36^12, the largest power of 36 that fits in 64 bits.
+priv const BIG: u64 = 4738381338321616896
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+/// The digits of a number given as little-endian bytes.
+fn dumps(number: [u8]) -> Vec<u8> {
+    let limbs: Vec<u64> = Vec.filled<u64>((number.len() + 7) / 8, 0)
+    for i in 0..number.len() { limbs[i / 8] = limbs[i / 8] | (number[i].to_u64() << (8 * (i % 8))) }
+    let used = limbs.len()
+    while used > 0 && limbs[used - 1] == 0 { used -= 1 }
+    // Digits, lowest first.
+    let digits: Vec<u8> = []
+    while used > 1 {
+        let rest: u64 = 0
+        let i = used
+        while i > 0 {
+            i -= 1
+            limbs[i] = divide(limbs[i], mut rest)
+        }
+        while used > 0 && limbs[used - 1] == 0 { used -= 1 }
+        let x = rest
+        for _ in 0..6 {
+            digits.push(ALPHABET[x % 36])
+            x = x / 36
+        }
+    }
+    let x = if used == 1 { limbs[0] } else { 0 }
+    while x > 0 {
+        digits.push(ALPHABET[x % 36])
+        x = x / 36
+    }
+    while digits.len() > 1 && digits[digits.len() - 1] == '0' { digits.truncate(digits.len() - 1) }
+    if digits.len() == 0 { digits.push('0') }
+    digits.reverse()
+    digits
+}
+
+/// One 64-bit step of a long division by 36^6. `rest` is the remainder so far and stays below 2^32.
+priv fn divide(limb: u64, mut rest: u64) -> u64 {
+    let high = (rest << 32) | (limb >> 32)
+    let low = ((high % 2176782336) << 32) | (limb & 0xffffffff)
+    rest = low % 2176782336
+    ((high / 2176782336) << 32) | (low / 2176782336)
+}
+
+priv fn is_space(c: u8) -> bool { c == ' ' || (c >= 9 && c <= 13) }
+
+/// The number of a text, as a sign byte ('+' or '-') and little-endian bytes. Follows Python's `int(text, 36)` for ASCII:
+/// spaces around it, a sign, and single underscores between digits. `limit` is the largest number of digits, or 0.
+fn loads(text: [u8], limit: u64) -> Option<Vec<u8>> {
+    let a: u64 = 0
+    let b = text.len()
+    while a < b && is_space(text[a]) { a += 1 }
+    while b > a && is_space(text[b - 1]) { b -= 1 }
+    let sign: u8 = '+'
+    if a < b && (text[a] == '-' || text[a] == '+') {
+        sign = text[a]
+        a += 1
+    }
+    let limbs: Vec<u64> = []
+    let count: u64 = 0
+    let part: u64 = 0
+    let scale: u64 = 1
+    let was_digit = false
+    for i in a..b {
+        let c = text[i]
+        let digit: u8 = 0
+        if c >= '0' && c <= '9' {
+            digit = c - '0'
+        } else if c >= 'a' && c <= 'z' {
+            digit = c - 'a' + 10
+        } else if c >= 'A' && c <= 'Z' {
+            digit = c - 'A' + 10
+        } else if c == '_' && was_digit {
+            was_digit = false
+            continue
+        } else {
+            return .None
+        }
+        was_digit = true
+        count += 1
+        part = part * 36 + digit.to_u64()
+        scale = scale * 36
+        if scale == BIG {
+            add_part(mut limbs, scale, part)
+            part = 0
+            scale = 1
+        }
+    }
+    if !was_digit || (limit > 0 && count > limit) { return .None }
+    if scale > 1 { add_part(mut limbs, scale, part) }
+    let out: Vec<u8> = [sign]
+    for limb in limbs {
+        for k in 0..8u64 { out.push(((limb >> (8 * k)) & 255).to_u8()) }
+    }
+    .Some(out)
+}
+
+/// The number of a text that holds only digits and is below 2^63, or -3 for `loads` to look at it.
+fn loads_small(text: [u8]) -> i64 {
+    if text.len() == 0 || text.len() > 13 { return -3 }
+    let x: u64 = 0
+    for c in text {
+        let digit: u8 = 255
+        if c >= '0' && c <= '9' {
+            digit = c - '0'
+        } else if c >= 'a' && c <= 'z' {
+            digit = c - 'a' + 10
+        } else if c >= 'A' && c <= 'Z' {
+            digit = c - 'A' + 10
+        }
+        // Beyond this bound the next line would overflow.
+        if digit == 255 || x > 512409557603043099 { return -3 }
+        x = x * 36 + digit.to_u64()
+    }
+    if x >= 9223372036854775808 { -3 } else { x.to_i64() }
+}
+
+/// limbs = limbs * scale + part
+priv fn add_part(mut limbs: Vec<u64>, scale: u64, part: u64) {
+    let carry = part
+    for i in 0..limbs.len() {
+        let high = std.u64.mul_hi(limbs[i], scale)
+        let (low, more) = std.u64.carrying_add(std.u64.wrapping_mul(limbs[i], scale), carry, false)
+        limbs[i] = low
+        carry = if more { high + 1 } else { high }
+    }
+    if carry > 0 { limbs.push(carry) }
+}
+
+@export("base36_dumps")
+pub fn export_dumps(number: [u8], mut out: [u8]) -> i64 { copy_out(dumps(number), mut out) }
+
+@export("base36_loads_small")
+pub fn export_loads_small(text: [u8]) -> i64 { loads_small(text) }
+
+@export("base36_loads")
+pub fn export_loads(text: [u8], limit: u64, mut out: [u8]) -> i64 {
+    match loads(text, limit) { .Some(v) => copy_out(v, mut out), .None => -1 }
+}
+
+test "the examples of the original" {
+    assert dumps(b"\xd7\x91\x00") == b"st3"
+    let .Some(v) = loads(b"st3", 0) else { assert false; return }
+    assert v[0] == '+' && v[1] == 0xd7 && v[2] == 0x91 && v[3] == 0
+    assert dumps(b"") == b"0"
+    assert dumps(b"\0\0") == b"0"
+}
+
+test "more than 64 bits" {
+    // 2^64 and 36^13 are known from Python.
+    assert dumps(b"\0\0\0\0\0\0\0\0\x01") == b"3w5e11264sgsg"
+    let .Some(v) = loads(b"3W5E11264SGSG", 0) else { assert false; return }
+    assert v.len() == 17
+    for i in 1..17u64 { assert v[i] == (if i == 9 { 1u8 } else { 0u8 }) }
+}
+
+test "the short way" {
+    assert loads_small(b"zik0zj") == 2147483647
+    assert loads_small(b"1y2p0ij32e8e7") == 9223372036854775807
+    assert loads_small(b"1y2p0ij32e8e8") == -3
+    assert loads_small(b"") == -3
+    assert loads_small(b"-1") == -3
+}
+
+test "refuses other text" {
+    assert loads(b"", 0).is_none()
+    assert loads(b"-", 0).is_none()
+    assert loads(b"a__b", 0).is_none()
+    assert loads(b"_a", 0).is_none()
+    assert loads(b"a_", 0).is_none()
+    assert loads(b"a.b", 0).is_none()
+    assert loads(b"abc", 2).is_none()
+    assert loads(b" -a_b\n", 0).is_some()
+}

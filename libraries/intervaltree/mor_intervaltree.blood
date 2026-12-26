@@ -1,0 +1,122 @@
+/// Queries on a set of intervals, after the Python library intervaltree. The intervals are sorted by their start. The
+/// middle one is the root, and the halves next to it are its subtrees. Each node knows the furthest end below it.
+namespace mor_intervaltree
+
+@derive(Copy) priv struct Item { begin: f64, end: f64, index: u64 }
+
+priv fn furthest(ends: [f64], from: u64, to: u64, mut most: [f64]) -> f64 {
+    if from >= to { return 0.0 - std.f64.INFINITY }
+    let node = from + (to - from) / 2
+    let left = furthest(ends, from, node, mut most)
+    let right = furthest(ends, node + 1, to, mut most)
+    most[node] = std.num.max(ends[node], std.num.max(left, right))
+    most[node]
+}
+
+/// `items` gets the numbers of the intervals in tree order. `begins` and `ends` are put in that order too.
+/// -1 if an interval is empty.
+fn build(mut begins: [f64], mut ends: [f64], mut items: [u64], mut most: [f64]) -> i64 {
+    let n = begins.len()
+    let sorted: Vec<Item> = Vec.with_capacity<Item>(n)
+    for i in 0..n {
+        if !(begins[i] < ends[i]) { return -1 }
+        sorted.push(Item { begin: begins[i], end: ends[i], index: i })
+    }
+    std.slice.sort_unstable_by(mut sorted) { (a: Item, b: Item) -> Ordering =>
+        if a.begin < b.begin { .Less } else if a.begin > b.begin { .Greater } else { a.index.cmp(b.index) }
+    }
+    for i in 0..n {
+        begins[i] = sorted[i].begin
+        ends[i] = sorted[i].end
+        items[i] = sorted[i].index
+    }
+    let _ = furthest(ends, 0, n, mut most)
+    1
+}
+
+@export("intervaltree_build")
+pub fn export_build(mut begins: [f64], mut ends: [f64], mut items: [u64], mut most: [f64]) -> i64 {
+    build(mut begins, mut ends, mut items, mut most)
+}
+
+/// What to look for: a point (`low` equals `high`), a range that overlaps, or one that contains the interval.
+@derive(Copy) priv struct Query { low: f64, high: f64, point: bool, inside: bool }
+
+priv fn search(begins: [f64], ends: [f64], most: [f64], q: Query, from: u64, to: u64, mut found: Vec<u64>) {
+    if from >= to { return }
+    let node = from + (to - from) / 2
+    if most[node] <= q.low { return }
+    search(begins, ends, most, q, from, node, mut found)
+    let begin = begins[node]
+    let past = if q.point { begin > q.high } else { begin >= q.high }
+    if past { return }
+    let hit = if q.inside { begin >= q.low && ends[node] <= q.high } else { ends[node] > q.low }
+    if hit { found.push(node) }
+    search(begins, ends, most, q, node + 1, to, mut found)
+}
+
+/// Kinds: 0 contains the point `low`, 1 overlaps the range, 2 lies inside the range.
+fn query(begins: [f64], ends: [f64], most: [f64], low: f64, high: f64, kind: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    if kind != 0 && low >= high { return found }
+    let q = Query { low, high: if kind == 0 { low } else { high }, point: kind == 0, inside: kind == 2 }
+    search(begins, ends, most, q, 0, begins.len(), mut found)
+    found
+}
+
+/// Writes the numbers of the intervals found, and returns how many there are.
+@export("intervaltree_query")
+pub fn export_query(
+    begins: [f64], ends: [f64], most: [f64], items: [u64], low: f64, high: f64, kind: u64, mut out: [u64],
+) -> i64 {
+    let found = query(begins, ends, most, low, high, kind)
+    if found.len() <= out.len() { for i in 0..found.len() { out[i] = items[found[i]] } }
+    found.len().to_i64()
+}
+
+test "finds the same as looking at every interval" {
+    let begins: [f64; 60] = [0.0; 60]
+    let ends: [f64; 60] = [0.0; 60]
+    for i in 0..60u64 {
+        begins[i] = (i * 37 % 50).to_f64()
+        ends[i] = begins[i] + 1.0 + (i * 7 % 13).to_f64()
+    }
+    let items: [u64; 60] = [0; 60]
+    let most: [f64; 60] = [0.0; 60]
+    assert build(mut begins, mut ends, mut items, mut most) == 1
+    for low in 0..65u64 {
+        let a = low.to_f64()
+        for width in 1..20u64 {
+            let b = a + width.to_f64()
+            let at: u64 = 0
+            let over: u64 = 0
+            let inside: u64 = 0
+            for i in 0..60u64 {
+                if begins[i] <= a && a < ends[i] { at += 1 }
+                if begins[i] < b && a < ends[i] { over += 1 }
+                if begins[i] >= a && ends[i] <= b { inside += 1 }
+            }
+            assert query(begins, ends, most, a, b, 0).len() == at
+            assert query(begins, ends, most, a, b, 1).len() == over
+            assert query(begins, ends, most, a, b, 2).len() == inside
+        }
+    }
+}
+
+test "the end does not belong to the interval" {
+    let begins: [f64; 1] = [1.0]
+    let ends: [f64; 1] = [5.0]
+    let most: [f64; 1] = [5.0]
+    assert query(begins, ends, most, 1.0, 0.0, 0).len() == 1
+    assert query(begins, ends, most, 5.0, 0.0, 0).len() == 0
+    assert query(begins, ends, most, 5.0, 9.0, 1).len() == 0
+    assert query(begins, ends, most, 3.0, 3.0, 1).len() == 0
+}
+
+test "refuses an empty interval" {
+    let begins: [f64; 1] = [5.0]
+    let ends: [f64; 1] = [5.0]
+    let items: [u64; 1] = [0]
+    let most: [f64; 1] = [0.0]
+    assert build(mut begins, mut ends, mut items, mut most) == -1
+}

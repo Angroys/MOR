@@ -1,0 +1,188 @@
+/// Numbers as English words, after the English part of the Python library num2words. The names of the large numbers
+/// are the ones that num2words builds.
+namespace mor_num2words
+
+priv const SMALL: [str; 20] = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+]
+priv const TENS: [str; 10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+priv const ORDINALS: [str; 13] = [
+    "", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh",
+    "twelfth",
+]
+priv const LARGE: [str; 101] = [
+    "thousand", "million", "billion", "trillion", "quadrillion",
+    "quintillion", "sextillion", "septillion", "octillion", "nonillion",
+    "decillion", "undecillion", "duodecillion", "tredecillion", "quattuordecillion",
+    "quindecillion", "sexdecillion", "septdecillion", "octodecillion", "novemdecillion",
+    "vigintillion", "unvigintillion", "duovigintillion", "trevigintillion", "quattuorvigintillion",
+    "quinvigintillion", "sexvigintillion", "septvigintillion", "octovigintillion", "novemvigintillion",
+    "trigintillion", "untrigintillion", "duotrigintillion", "tretrigintillion", "quattuortrigintillion",
+    "quintrigintillion", "sextrigintillion", "septtrigintillion", "octotrigintillion", "novemtrigintillion",
+    "quadragintillion", "unquadragintillion", "duoquadragintillion", "trequadragintillion", "quattuorquadragintillion",
+    "quinquadragintillion", "sexquadragintillion", "septquadragintillion", "octoquadragintillion", "novemquadragintillion",
+    "quinquagintillion", "unquinquagintillion", "duoquinquagintillion", "trequinquagintillion", "quattuorquinquagintillion",
+    "quinquinquagintillion", "sexquinquagintillion", "septquinquagintillion", "octoquinquagintillion", "novemquinquagintillion",
+    "sexagintillion", "unsexagintillion", "duosexagintillion", "tresexagintillion", "quattuorsexagintillion",
+    "quinsexagintillion", "sexsexagintillion", "septsexagintillion", "octosexagintillion", "novemsexagintillion",
+    "septuagintillion", "unseptuagintillion", "duoseptuagintillion", "treseptuagintillion", "quattuorseptuagintillion",
+    "quinseptuagintillion", "sexseptuagintillion", "septseptuagintillion", "octoseptuagintillion", "novemseptuagintillion",
+    "octogintillion", "unoctogintillion", "duooctogintillion", "treoctogintillion", "quattuoroctogintillion",
+    "quinoctogintillion", "sexoctogintillion", "septoctogintillion", "octooctogintillion", "novemoctogintillion",
+    "nonagintillion", "unnonagintillion", "duononagintillion", "trenonagintillion", "quattuornonagintillion",
+    "quinnonagintillion", "sexnonagintillion", "septnonagintillion", "octononagintillion", "novemnonagintillion",
+    "centillion",
+]
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+priv fn put(mut out: Vec<u8>, text: str) { out.push_bytes(text) }
+
+priv fn put_below_100(mut out: Vec<u8>, n: u64) {
+    if n < 20 { put(mut out, SMALL[n]); return }
+    put(mut out, TENS[n / 10])
+    if n % 10 > 0 { out.push('-'); put(mut out, SMALL[n % 10]) }
+}
+
+priv fn put_below_1000(mut out: Vec<u8>, n: u64) {
+    if n >= 100 {
+        put(mut out, SMALL[n / 100])
+        put(mut out, " hundred")
+        if n % 100 > 0 { put(mut out, " and ") }
+    }
+    if n < 100 || n % 100 > 0 { put_below_100(mut out, n % 100) }
+}
+
+priv fn trim_zeros(digits: [u8]) -> [u8] {
+    let start = 0u64
+    while start < digits.len() && digits[start] == '0' { start += 1 }
+    digits[start..]
+}
+
+/// `false` if the number is too large to have a name.
+fn put_cardinal(mut out: Vec<u8>, number: [u8]) -> bool {
+    let digits = trim_zeros(number)
+    if digits.len() == 0 { put(mut out, "zero"); return true }
+    let groups = (digits.len() + 2) / 3
+    if groups > LARGE.len() + 1 { return false }
+    let at = 0u64
+    let first = true
+    for g in 0..groups {
+        let left = groups - 1 - g
+        let end = digits.len() - 3 * left
+        let n = 0u64
+        while at < end { n = n * 10 + (digits[at] - '0').to_u64(); at += 1 }
+        if n == 0 { continue }
+        if !first { put(mut out, if left == 0 && n < 100 { " and " } else { ", " }) }
+        first = false
+        put_below_1000(mut out, n)
+        if left > 0 { out.push(' '); put(mut out, LARGE[left - 1]) }
+    }
+    true
+}
+
+/// Turns the last word that is in `out` into its ordinal: "twenty-one" becomes "twenty-first".
+fn make_ordinal(mut out: Vec<u8>) {
+    let start = out.len()
+    while start > 0 && out[start - 1] != ' ' && out[start - 1] != '-' { start -= 1 }
+    for k in 1..13u64 {
+        let name: [u8] = SMALL[k]
+        if out.view_of()[start..] == name {
+            out.truncate(start)
+            put(mut out, ORDINALS[k])
+            return
+        }
+    }
+    if out[out.len() - 1] == 'y' { out.truncate(out.len() - 1); put(mut out, "ie") }
+    put(mut out, "th")
+}
+
+/// "nineteen ninety-four". `digits` has no sign and no zeros in front.
+fn put_year(mut out: Vec<u8>, digits: [u8]) -> bool {
+    if digits.len() < 3 || digits.len() > 4 { return put_cardinal(mut out, digits) }
+    let year = 0u64
+    for d in digits { year = year * 10 + (d - '0').to_u64() }
+    let high = year / 100
+    let low = year % 100
+    if high % 10 == 0 && low < 10 { return put_cardinal(mut out, digits) }
+    put_below_100(mut out, high)
+    out.push(' ')
+    if low == 0 { put(mut out, "hundred"); return true }
+    if low < 10 { put(mut out, "oh-") }
+    put_below_100(mut out, low)
+    true
+}
+
+/// `mode` is 0 cardinal, 1 ordinal, 2 ordinal number such as 21st, 3 year. -1: the number is too large.
+@export("num2words_whole")
+pub fn export_whole(digits: [u8], negative: u32, mode: u32, mut out: [u8]) -> i64 {
+    let text: Vec<u8> = Vec.with_capacity<u8>(64)
+    if negative == 1 && mode == 0 { put(mut text, "minus ") }
+    let ok = if mode == 3 { put_year(mut text, digits) } else { put_cardinal(mut text, digits) }
+    if !ok { return -1 }
+    if mode == 1 || mode == 2 { make_ordinal(mut text) }
+    if mode == 2 {
+        let end = text.view_of()[text.len() - 2..].to_vec()
+        text.clear()
+        text.push_bytes(digits)
+        text.push_bytes(end)
+    }
+    if mode == 3 && negative == 1 { put(mut text, " BC") }
+    copy_out(text, mut out)
+}
+
+/// A float with `precision` decimal places, which the caller takes from its shortest text. The digits after the point
+/// follow num2words, which multiplies and rounds. The sign of a number between -1 and 0 is lost there, too.
+@export("num2words_float")
+pub fn export_float(whole: [u8], value: f64, precision: u64, mut out: [u8]) -> i64 {
+    let text: Vec<u8> = Vec.with_capacity<u8>(64)
+    if value <= -1.0 { put(mut text, "minus ") }
+    if !put_cardinal(mut text, whole) { return -1 }
+    put(mut text, " point")
+    let scale: f64 = 1.0
+    for _ in 0..precision { scale = scale * 10.0 }
+    let size = value.abs()
+    let post = (size - size.floor()) * scale
+    // Like Python's `round`, which rounds a half to the even number. A half is never within 0.01, so it does not matter.
+    let near = (post + 0.5).floor()
+    let digits = if (near - post).abs() < 0.01 { near.to_u64() } else { post.floor().to_u64() }
+    let places: Vec<u8> = Vec.filled<u8>(precision, 0)
+    for i in 0..precision {
+        places[precision - 1 - i] = (digits % 10).to_u8()
+        digits = digits / 10
+    }
+    // One more digit than there are places: the original then reads the first ones.
+    if digits > 0 { return -2 }
+    for d in places { text.push(' '); put(mut text, SMALL[d.to_u64()]) }
+    copy_out(text, mut out)
+}
+
+priv fn words(digits: str) -> Vec<u8> { let out: Vec<u8> = []; assert put_cardinal(mut out, digits); out }
+
+priv fn ordinal(digits: str) -> Vec<u8> { let out = words(digits); make_ordinal(mut out); out }
+
+test "cardinals" {
+    assert words("0") == b"zero"
+    assert words("1234") == b"one thousand, two hundred and thirty-four"
+    assert words("1000001") == b"one million and one"
+    assert words("1001000") == b"one million, one thousand"
+}
+
+test "ordinals" {
+    assert ordinal("21") == b"twenty-first"
+    assert ordinal("30") == b"thirtieth"
+    assert ordinal("1012") == b"one thousand and twelfth"
+    assert ordinal("100") == b"one hundredth"
+}
+
+test "years, and numbers without a name" {
+    let out: Vec<u8> = []
+    assert put_year(mut out, "1905")
+    assert out == b"nineteen oh-five"
+    let long = Vec.filled<u8>(307, '9')
+    assert !put_cardinal(mut out, long)
+}
