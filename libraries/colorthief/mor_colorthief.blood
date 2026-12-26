@@ -1,0 +1,203 @@
+/// The main colours of an image by median cut, after the Python library colorthief by Shipeng Feng,
+/// which follows the MMCQ method of Leptonica.
+namespace mor_colorthief
+
+priv const CELLS: u64 = 32768
+
+@derive(Copy) priv struct Box { r1: i64, r2: i64, g1: i64, g2: i64, b1: i64, b2: i64, count: i64 }
+
+priv enum Cut { Failed, One, Two { a: Box, b: Box } }
+
+priv fn cell(r: i64, g: i64, b: i64) -> u64 { ((r << 10) + (g << 5) + b).to_u64() }
+
+priv fn count(histo: [i64], v: Box) -> i64 {
+    let total: i64 = 0
+    for r in v.r1..v.r2 + 1 { for g in v.g1..v.g2 + 1 { for b in v.b1..v.b2 + 1 { total += histo[cell(r, g, b)] } } }
+    total
+}
+
+priv fn volume(v: Box) -> i64 { (v.r2 - v.r1 + 1) * (v.g2 - v.g1 + 1) * (v.b2 - v.b1 + 1) }
+
+/// Boxes in order of their key. A new box goes behind the others with the same key, as in a stable sort.
+priv struct Queue { boxes: Vec<Box>, by_volume: bool }
+
+priv fn key(v: Box, by_volume: bool) -> i64 { if by_volume { v.count * volume(v) } else { v.count } }
+
+priv fn Queue.push(mut q: Queue, v: Box) {
+    let k = key(v, q.by_volume)
+    let at = q.boxes.len()
+    q.boxes.push(v)
+    while at > 0 && key(q.boxes[at - 1], q.by_volume) > k {
+        q.boxes[at] = q.boxes[at - 1]
+        at -= 1
+    }
+    q.boxes[at] = v
+}
+
+priv fn Queue.take(mut q: Queue) -> Box {
+    let last = q.boxes.len() - 1
+    let v = q.boxes[last]
+    q.boxes.truncate(last)
+    v
+}
+
+/// Splits a box in the middle of its pixels, along its longest side.
+priv fn cut(histo: [i64], v: Box) -> Cut {
+    let rw = v.r2 - v.r1 + 1
+    let gw = v.g2 - v.g1 + 1
+    let bw = v.b2 - v.b1 + 1
+    if v.count == 1 { return .One }
+    let widest = std.num.max(rw, std.num.max(gw, bw))
+    let axis: u64 = if widest == rw { 0 } else if widest == gw { 1 } else { 2 }
+    let low = if axis == 0 { v.r1 } else if axis == 1 { v.g1 } else { v.b1 }
+    let high = if axis == 0 { v.r2 } else if axis == 1 { v.g2 } else { v.b2 }
+    let sums: [i64; 32] = [0; 32]
+    for r in v.r1..v.r2 + 1 {
+        for g in v.g1..v.g2 + 1 {
+            for b in v.b1..v.b2 + 1 {
+                let at = if axis == 0 { r } else if axis == 1 { g } else { b }
+                sums[at.to_u64()] += histo[cell(r, g, b)]
+            }
+        }
+    }
+    for i in low + 1..high + 1 { sums[i.to_u64()] += sums[(i - 1).to_u64()] }
+    let total = sums[high.to_u64()]
+    for i in low..high + 1 {
+        if sums[i.to_u64()] * 2 <= total { continue }
+        let left = i - low
+        let right = high - i
+        let at = if left <= right { std.num.min(high - 1, i + right / 2) }
+            else { std.num.max(low, (2 * i - 2 - left) / 2) }
+        // Boxes without pixels are avoided, as far as the original does.
+        while at < low || sums[at.to_u64()] == 0 { at += 1 }
+        while at > low && sums[at.to_u64()] == total && sums[(at - 1).to_u64()] != 0 { at -= 1 }
+        let a = v
+        let b = v
+        if axis == 0 { a.r2 = at; b.r1 = at + 1 }
+        else if axis == 1 { a.g2 = at; b.g1 = at + 1 }
+        else { a.b2 = at; b.b1 = at + 1 }
+        a.count = count(histo, a)
+        b.count = count(histo, b)
+        return .Two { a, b }
+    }
+    .Failed
+}
+
+/// Cuts until there are `target` / 4 boxes, or 1,000 times. False if a box could not be cut.
+priv fn split(histo: [i64], mut queue: Queue, target: i64) -> bool {
+    let colors: i64 = 1
+    for _ in 0..1000 {
+        let v = queue.take()
+        if v.count == 0 {
+            queue.push(v)
+            continue
+        }
+        match cut(histo, v) {
+            .Failed => { return false }
+            .One => { queue.push(v) }
+            .Two { a, b } => {
+                queue.push(a)
+                queue.push(b)
+                colors += 1
+            }
+        }
+        if colors * 4 >= target { return true }
+    }
+    true
+}
+
+/// The middle of an empty box can be 256, which the original returns too.
+priv fn average(histo: [i64], v: Box) -> [i64; 3] {
+    if v.count == 0 {
+        let r = 8 * (v.r1 + v.r2 + 1) / 2
+        let g = 8 * (v.g1 + v.g2 + 1) / 2
+        let b = 8 * (v.b1 + v.b2 + 1) / 2
+        return [r, g, b]
+    }
+    let rs: i64 = 0
+    let gs: i64 = 0
+    let bs: i64 = 0
+    for r in v.r1..v.r2 + 1 {
+        for g in v.g1..v.g2 + 1 {
+            for b in v.b1..v.b2 + 1 {
+                let n = histo[cell(r, g, b)]
+                rs += n * (8 * r + 4)
+                gs += n * (8 * g + 4)
+                bs += n * (8 * b + 4)
+            }
+        }
+    }
+    [rs / v.count, gs / v.count, bs / v.count]
+}
+
+/// The palette of RGBA pixels, three 16-bit values per colour. `.None` if no pixel counts or a box could not be cut.
+fn palette(rgba: [u8], colors: i64, quality: u64) -> Option<Vec<u8>> {
+    let histo: Vec<i64> = Vec.filled<i64>(CELLS, 0)
+    let whole = Box { r1: 31, r2: 0, g1: 31, g2: 0, b1: 31, b2: 0, count: 0 }
+    let at: u64 = 0
+    while at < rgba.len() {
+        let r = rgba[at]
+        let g = rgba[at + 1]
+        let b = rgba[at + 2]
+        if rgba[at + 3] >= 125 && !(r > 250 && g > 250 && b > 250) {
+            let rv = (r >> 3).to_i64()
+            let gv = (g >> 3).to_i64()
+            let bv = (b >> 3).to_i64()
+            histo[cell(rv, gv, bv)] += 1
+            whole = Box {
+                r1: std.num.min(whole.r1, rv), r2: std.num.max(whole.r2, rv),
+                g1: std.num.min(whole.g1, gv), g2: std.num.max(whole.g2, gv),
+                b1: std.num.min(whole.b1, bv), b2: std.num.max(whole.b2, bv),
+                count: whole.count + 1,
+            }
+        }
+        if quality > rgba.len() { break }
+        at += quality * 4
+    }
+    if whole.count == 0 { return .None }
+    let first = Queue { boxes: [], by_volume: false }
+    first.push(whole)
+    if !split(histo, mut first, colors * 3) { return .None }
+    let second = Queue { boxes: [], by_volume: true }
+    while first.boxes.len() > 0 { second.push(first.take()) }
+    let left = colors - second.boxes.len().to_i64()
+    if !split(histo, mut second, left * 4) { return .None }
+    let out: Vec<u8> = []
+    while second.boxes.len() > 0 {
+        let color = average(histo, second.take())
+        for c in color { out.push_u16_le(c.to_u16()) }
+    }
+    .Some(out)
+}
+
+@export("colorthief_palette")
+pub fn export_palette(rgba: [u8], colors: i64, quality: u64, mut out: [u8]) -> i64 {
+    if colors < 2 || colors > 256 || quality == 0 { return -1 }
+    match palette(rgba, colors, quality) {
+        .Some(v) => {
+            if v.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, v) }
+            v.len().to_i64()
+        }
+        .None => -1
+    }
+}
+
+test "one colour comes back, rounded to the middle of its cell" {
+    let .Some(v) = palette([200, 16, 0, 255, 200, 16, 0, 255], 2, 1) else { assert false; return }
+    assert v[0] == 204
+    assert v[2] == 20
+    assert v[4] == 4
+}
+
+test "white and transparent pixels do not count" {
+    assert palette([255, 255, 255, 255, 10, 10, 10, 124], 5, 1).is_none()
+    assert palette([], 5, 1).is_none()
+}
+
+test "two colours, the larger share first" {
+    let img: Vec<u8> = []
+    for i in 0..90u64 { if i % 3 == 0 { img.push_bytes([250, 0, 0, 255]) } else { img.push_bytes([0, 0, 250, 255]) } }
+    let .Some(v) = palette(img, 2, 1) else { assert false; return }
+    assert v.len() >= 6
+    assert v[0] == 4 && v[4] == 252
+}

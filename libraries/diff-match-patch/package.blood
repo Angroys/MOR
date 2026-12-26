@@ -1,0 +1,4 @@
+Package {
+    name: "mor_diff_match_patch"
+    ffi: Ffi { symbols: ["diff_match_patch_*"] }
+}

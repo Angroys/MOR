@@ -1,0 +1,4 @@
+Package {
+    name: "mor_pynmea2"
+    ffi: Ffi { symbols: ["nmea_*"] }
+}

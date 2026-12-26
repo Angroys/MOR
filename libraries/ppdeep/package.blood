@@ -1,0 +1,4 @@
+Package {
+    name: "mor_ppdeep"
+    ffi: Ffi { symbols: ["ppdeep_*"] }
+}

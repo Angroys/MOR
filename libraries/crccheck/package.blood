@@ -1,0 +1,4 @@
+Package {
+    name: "mor_crccheck"
+    ffi: Ffi { symbols: ["crccheck_*"] }
+}

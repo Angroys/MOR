@@ -1,0 +1,4 @@
+Package {
+    name: "mor_pyteomics"
+    ffi: Ffi { symbols: ["pyteo_*"] }
+}

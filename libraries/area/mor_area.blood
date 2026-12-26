@@ -1,0 +1,62 @@
+/// Area of GeoJSON polygons on a sphere, after the Python library area.
+namespace mor_area
+
+priv const PI: f64 = 3.141592653589793
+priv const RADIUS: f64 = 6378137.0
+
+priv fn rad(x: f64) -> f64 { x * PI / 180.0 }
+
+/// Signed area of one ring of longitude and latitude pairs, in square meters.
+fn ring(points: [f64]) -> f64 {
+    let n = points.len() / 2
+    if n <= 2 { return 0.0 }
+    let sum: f64 = 0.0
+    for i in 0..n {
+        let b = if i + 1 < n { i + 1 } else { 0 }
+        let c = if b + 1 < n { b + 1 } else { 0 }
+        sum = sum + (rad(points[2 * c]) - rad(points[2 * i])) * std.f64.sin(rad(points[2 * b + 1]))
+    }
+    sum * RADIUS * RADIUS / 2.0
+}
+
+/// `rings` holds the number of points of each ring, and `polygons` the number of rings of each polygon.
+/// The first ring of a polygon is its outside, the others are holes. Negative infinity means a domain error.
+@export("area_total")
+pub fn export_total(points: [f64], rings: [u64], polygons: [u64]) -> f64 {
+    let total: f64 = 0.0
+    let at: u64 = 0
+    let r: u64 = 0
+    for count in polygons {
+        let one: f64 = 0.0
+        for k in 0..count {
+            let end = at + 2 * rings[r]
+            let part = points[at..end]
+            for i in 0..part.len() { if i % 2 == 1 && part[i].is_infinite() { return std.f64.NEG_INFINITY } }
+            let a = ring(part).abs()
+            one = if k == 0 { a } else { one - a }
+            at = end
+            r += 1
+        }
+        total = total + one
+    }
+    total
+}
+
+test "the whole world" {
+    let points: [f64; 10] = [-180.0, -90.0, -180.0, 90.0, 180.0, 90.0, 180.0, -90.0, -180.0, -90.0]
+    assert (export_total(points, [5], [1]) - 511207893395811.06).abs() < 1.0
+}
+
+test "a hole is taken away" {
+    let one: [f64; 8] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0]
+    let two: [f64; 16] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0]
+    assert export_total(one, [4], [1]) > 0.0
+    assert export_total(two, [4, 4], [1]) == export_total(one, [4], [1])
+    assert export_total(two, [4, 4], [2]) == 0.0
+    assert export_total(two, [4, 4], [1, 1]) == 2.0 * export_total(one, [4], [1])
+}
+
+test "too few points" {
+    assert export_total([0.0, 0.0, 1.0, 1.0], [2], [1]) == 0.0
+    assert export_total([], [], []) == 0.0
+}

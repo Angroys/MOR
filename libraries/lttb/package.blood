@@ -1,0 +1,4 @@
+Package {
+    name: "mor_lttb"
+    ffi: Ffi { symbols: ["lttb_*"] }
+}

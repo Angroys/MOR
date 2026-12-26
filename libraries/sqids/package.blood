@@ -1,0 +1,4 @@
+Package {
+    name: "mor_sqids"
+    ffi: Ffi { symbols: ["sqids_*"] }
+}

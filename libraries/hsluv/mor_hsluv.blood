@@ -1,0 +1,179 @@
+/// HSLuv and HPLuv colours, after the Python library hsluv by Alexei Boronine and contributors.
+namespace mor_hsluv
+
+@derive(Copy) struct Triple { a: f64, b: f64, c: f64 }
+
+priv const M: [[f64; 3]; 3] = [
+    [3.240969941904521, -1.537383177570093, -0.498610760293],
+    [-0.96924363628087, 1.87596750150772, 0.041555057407175],
+    [0.055630079696993, -0.20397695888897, 1.056971514242878],
+]
+priv const M_INV: [[f64; 3]; 3] = [
+    [0.41239079926595, 0.35758433938387, 0.18048078840183],
+    [0.21263900587151, 0.71516867876775, 0.072192315360733],
+    [0.019330818715591, 0.11919477979462, 0.95053215224966],
+]
+priv const REF_U: f64 = 0.19783000664283
+priv const REF_V: f64 = 0.46831999493879
+priv const KAPPA: f64 = 903.2962962
+priv const EPSILON: f64 = 0.0088564516
+priv const PI: f64 = 3.141592653589793
+
+priv fn cube(x: f64) -> f64 { std.f64.pow(x, 3.0) }
+
+/// The largest chroma for a lightness: at the hue `h` in degrees, or at every hue if `any_hue`.
+priv fn max_chroma(l: f64, h: f64, any_hue: bool) -> f64 {
+    let sub1 = cube(l + 16.0) / 1560896.0
+    let sub2 = if sub1 > EPSILON { sub1 } else { l / KAPPA }
+    let rad = h * (PI / 180.0)
+    let sin = std.f64.sin(rad)
+    let cos = std.f64.cos(rad)
+    let best = std.f64.INFINITY
+    for c in 0..3u64 {
+        let m1 = M[c][0]
+        let m2 = M[c][1]
+        let m3 = M[c][2]
+        for t in [0.0f64, 1.0f64] {
+            let top1 = (284517.0 * m1 - 94839.0 * m3) * sub2
+            let top2 = (838422.0 * m3 + 769860.0 * m2 + 731718.0 * m1) * l * sub2 - (769860.0 * t) * l
+            let bottom = (632260.0 * m3 - 126452.0 * m2) * sub2 + 126452.0 * t
+            let slope = top1 / bottom
+            let intercept = top2 / bottom
+            let length = if any_hue { std.f64.abs(intercept) / std.f64.sqrt(slope * slope + 1.0) }
+                else { intercept / (sin - slope * cos) }
+            if length >= 0.0 && length < best { best = length }
+        }
+    }
+    best
+}
+
+priv fn dot(row: [f64], t: Triple) -> f64 { row[0] * t.a + row[1] * t.b + row[2] * t.c }
+
+priv fn from_linear(c: f64) -> f64 {
+    if c <= 0.0031308 { 12.92 * c } else { 1.055 * std.f64.pow(c, 5.0 / 12.0) - 0.055 }
+}
+
+priv fn to_linear(c: f64) -> f64 {
+    if c > 0.04045 { std.f64.pow((c + 0.055) / 1.055, 2.4) } else { c / 12.92 }
+}
+
+fn lch_to_rgb(t: Triple) -> Triple {
+    let l = t.a
+    let rad = t.c * (PI / 180.0)
+    let u = std.f64.cos(rad) * t.b
+    let v = std.f64.sin(rad) * t.b
+    let xyz = Triple { a: 0.0, b: 0.0, c: 0.0 }
+    if l != 0.0 {
+        let var_u = u / (13.0 * l) + REF_U
+        let var_v = v / (13.0 * l) + REF_V
+        let y = if l <= 8.0 { l / KAPPA } else { cube((l + 16.0) / 116.0) }
+        xyz = Triple {
+            a: y * 9.0 * var_u / (4.0 * var_v), b: y,
+            c: y * (12.0 - 3.0 * var_u - 20.0 * var_v) / (4.0 * var_v),
+        }
+    }
+    Triple { a: from_linear(dot(M[0], xyz)), b: from_linear(dot(M[1], xyz)), c: from_linear(dot(M[2], xyz)) }
+}
+
+fn rgb_to_lch(t: Triple) -> Triple {
+    let linear = Triple { a: to_linear(t.a), b: to_linear(t.b), c: to_linear(t.c) }
+    let x = dot(M_INV[0], linear)
+    let y = dot(M_INV[1], linear)
+    let z = dot(M_INV[2], linear)
+    let l = if y <= EPSILON { y * KAPPA } else { 116.0 * std.f64.pow(y, 1.0 / 3.0) - 16.0 }
+    if l == 0.0 { return Triple { a: 0.0, b: 0.0, c: 0.0 } }
+    let divider = x + 15.0 * y + 3.0 * z
+    let u = 13.0 * l * (4.0 * x / divider - REF_U)
+    let v = 13.0 * l * (9.0 * y / divider - REF_V)
+    let c = std.f64.hypot(u, v)
+    let h: f64 = 0.0
+    if c >= 1e-08 {
+        h = std.f64.atan2(v, u) * (180.0 / PI)
+        if h < 0.0 { h += 360.0 }
+    }
+    Triple { a: l, b: c, c: h }
+}
+
+/// Hue, saturation and lightness to lightness, chroma and hue. `soft` is HPLuv.
+fn hsl_to_lch(t: Triple, soft: bool) -> Triple {
+    if t.c > 100.0 - 1e-7 { return Triple { a: 100.0, b: 0.0, c: t.a } }
+    if t.c < 1e-08 { return Triple { a: 0.0, b: 0.0, c: t.a } }
+    Triple { a: t.c, b: max_chroma(t.c, t.a, soft) / 100.0 * t.b, c: t.a }
+}
+
+fn lch_to_hsl(t: Triple, soft: bool) -> Triple {
+    if t.a > 100.0 - 1e-7 { return Triple { a: t.c, b: 0.0, c: 100.0 } }
+    if t.a < 1e-08 { return Triple { a: t.c, b: 0.0, c: 0.0 } }
+    Triple { a: t.c, b: t.b / max_chroma(t.a, t.c, soft) * 100.0, c: t.a }
+}
+
+/// Rounds to 10 decimals, as the original does with its RGB results.
+priv fn round10(x: f64) -> f64 {
+    let scaled = x * 1e10
+    let low = std.f64.floor(scaled)
+    let rest = scaled - low
+    let up = rest > 0.5 || (rest == 0.5 && std.f64.floor(low / 2.0) * 2.0 != low)
+    (if up { low + 1.0 } else { low }) / 1e10
+}
+
+fn hsl_to_rgb(t: Triple, soft: bool) -> Triple {
+    let rgb = lch_to_rgb(hsl_to_lch(t, soft))
+    Triple { a: round10(rgb.a), b: round10(rgb.b), c: round10(rgb.c) }
+}
+
+priv fn finite(t: Triple) -> bool {
+    std.f64.abs(t.a) <= std.f64.MAX && std.f64.abs(t.b) <= std.f64.MAX && std.f64.abs(t.c) <= std.f64.MAX
+}
+
+/// 0: rgb to hsl, 1: hsl to rgb, 2: rgb to lch, 3: lch to rgb, 4: hsl to lch, 5: lch to hsl. Converts every three
+/// values of `data`. Returns 1, or -2 if a result is not a finite number.
+@export("hsluv_convert")
+pub fn export_convert(kind: u32, soft: bool, data: [f64], mut out: [f64]) -> i64 {
+    let at: u64 = 0
+    while at + 3 <= data.len() {
+        let t = Triple { a: data[at], b: data[at + 1], c: data[at + 2] }
+        let r = if kind == 0 { lch_to_hsl(rgb_to_lch(t), soft) }
+            else if kind == 1 { hsl_to_rgb(t, soft) }
+            else if kind == 2 { rgb_to_lch(t) }
+            else if kind == 3 { lch_to_rgb(t) }
+            else if kind == 4 { hsl_to_lch(t, soft) }
+            else { lch_to_hsl(t, soft) }
+        if !finite(t) || !finite(r) { return -2 }
+        out[at] = r.a
+        out[at + 1] = r.b
+        out[at + 2] = r.c
+        at += 3
+    }
+    1
+}
+
+test "white, black and red" {
+    let white = lch_to_hsl(rgb_to_lch(Triple { a: 1.0, b: 1.0, c: 1.0 }), false)
+    assert white.b == 0.0 && white.c == 100.0
+    let black = lch_to_hsl(rgb_to_lch(Triple { a: 0.0, b: 0.0, c: 0.0 }), false)
+    assert black.a == 0.0 && black.b == 0.0 && black.c == 0.0
+    let red = lch_to_hsl(rgb_to_lch(Triple { a: 1.0, b: 0.0, c: 0.0 }), false)
+    assert std.f64.abs(red.a - 12.17705) < 1e-5
+    assert std.f64.abs(red.b - 100.0) < 1e-9
+    assert std.f64.abs(red.c - 53.23712) < 1e-5
+}
+
+test "round trip" {
+    for i in 0..10u64 {
+        for j in 0..10u64 {
+            let t = Triple { a: i.to_f64() / 9.0, b: j.to_f64() / 9.0, c: 0.4 }
+            for soft in [false, true] {
+                let back = hsl_to_rgb(lch_to_hsl(rgb_to_lch(t), soft), soft)
+                assert std.f64.abs(back.a - t.a) < 1e-9
+                assert std.f64.abs(back.b - t.b) < 1e-9
+                assert std.f64.abs(back.c - t.c) < 1e-9
+            }
+        }
+    }
+}
+
+test "refuses what is not a number" {
+    let data: [f64; 3] = [std.f64.NAN, 1.0, 1.0]
+    let out: [f64; 3] = [0.0; 3]
+    assert export_convert(1, false, data, mut out) == -2
+}

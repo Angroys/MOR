@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 11.394995,
+    "high": 2.1392122638970523,
+    "low": 1.8384586280603012,
+    "original_ms": 22.916643,
+    "speedup": 2.011114792064411,
+    "task": "Parse and sort 1,000 tags"
+   },
+   {
+    "blood_ms": 3.3315245,
+    "high": 2.180098755263077,
+    "low": 2.0625184189620245,
+    "original_ms": 6.991626,
+    "speedup": 2.0986266197351995,
+    "task": "Parse 1,000 tags and read all parts"
+   },
+   {
+    "blood_ms": 0.0011525064756131166,
+    "high": 3.792765974204576,
+    "low": 3.311391606739844,
+    "original_ms": 0.003982111637347767,
+    "speedup": 3.4551750654844193,
+    "task": "Compare two versions"
+   },
+   {
+    "blood_ms": 0.004677077542062912,
+    "high": 1.430906792111971,
+    "low": 1.3312868570564567,
+    "original_ms": 0.00637007502467917,
+    "speedup": 1.3619776382560316,
+    "task": "Bump a prerelease"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "3.2.2"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 4809,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 5360,
+  "failed": 0,
+  "refused": 0
+ }
+}

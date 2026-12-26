@@ -1,0 +1,4 @@
+Package {
+    name: "mor_kdtree"
+    ffi: Ffi { symbols: ["kdtree_*"] }
+}

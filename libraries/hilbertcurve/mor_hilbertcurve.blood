@@ -1,0 +1,109 @@
+/// Points on a Hilbert curve in any number of dimensions, after the Python library hilbertcurve.
+/// Distances have up to 64 bits.
+namespace mor_hilbertcurve
+
+fn point(p: u64, n: u64, distance: u64, mut x: [u64]) {
+    for i in 0..n { x[i] = 0 }
+    // The bits of the distance go to the dimensions in turn, highest first.
+    for bit in 0..p * n {
+        let at = p * n - 1 - bit
+        x[bit % n] = (x[bit % n] << 1) | ((distance >> at) & 1)
+    }
+    let t = x[n - 1] >> 1
+    for k in 1..n { x[n - k] = x[n - k] ^ x[n - k - 1] }
+    x[0] = x[0] ^ t
+    for b in 1..p {
+        let q = 1u64 << b
+        let mask = q - 1
+        for k in 0..n {
+            let i = n - 1 - k
+            if x[i] & q != 0 {
+                x[0] = x[0] ^ mask
+            } else {
+                let s = (x[0] ^ x[i]) & mask
+                x[0] = x[0] ^ s
+                x[i] = x[i] ^ s
+            }
+        }
+    }
+}
+
+/// Changes `x` on the way.
+fn distance(p: u64, n: u64, mut x: [u64]) -> u64 {
+    for k in 1..p {
+        let q = 1u64 << (p - k)
+        let mask = q - 1
+        for i in 0..n {
+            if x[i] & q != 0 {
+                x[0] = x[0] ^ mask
+            } else {
+                let s = (x[0] ^ x[i]) & mask
+                x[0] = x[0] ^ s
+                x[i] = x[i] ^ s
+            }
+        }
+    }
+    for i in 1..n { x[i] = x[i] ^ x[i - 1] }
+    let t: u64 = 0
+    for k in 1..p {
+        let q = 1u64 << (p - k)
+        if x[n - 1] & q != 0 { t = t ^ (q - 1) }
+    }
+    for i in 0..n { x[i] = x[i] ^ t }
+    let h: u64 = 0
+    for b in 0..p {
+        for i in 0..n { h = (h << 1) | ((x[i] >> (p - 1 - b)) & 1) }
+    }
+    h
+}
+
+/// `out` gets n coordinates for each distance.
+@export("hilbertcurve_points")
+pub fn points(p: u64, n: u64, distances: [u64], mut out: [u64]) -> i64 {
+    if p == 0 || n == 0 || p * n > 64 { return -2 }
+    for i in 0..distances.len() { point(p, n, distances[i], mut out[i * n..(i + 1) * n]) }
+    distances.len().to_i64()
+}
+
+/// `coordinates` holds n numbers for each point and is changed.
+@export("hilbertcurve_distances")
+pub fn distances(p: u64, n: u64, mut coordinates: [u64], mut out: [u64]) -> i64 {
+    if p == 0 || n == 0 || p * n > 64 { return -2 }
+    for i in 0..out.len() { out[i] = distance(p, n, mut coordinates[i * n..(i + 1) * n]) }
+    out.len().to_i64()
+}
+
+test "the four cells of the first curve" {
+    let want: [u64; 8] = [0, 0, 0, 1, 1, 1, 1, 0]
+    let x: [u64; 2] = [0; 2]
+    for i in 0..4u64 {
+        point(1, 2, i, mut x)
+        assert x[0] == want[2 * i]
+        assert x[1] == want[2 * i + 1]
+    }
+}
+
+test "round trip, and neighbours differ by one step" {
+    let before: [u64; 3] = [0; 3]
+    for h in 0..512u64 {
+        let x: [u64; 3] = [0; 3]
+        point(3, 3, h, mut x)
+        let step: u64 = 0
+        for i in 0..3u64 { step += if x[i] > before[i] { x[i] - before[i] } else { before[i] - x[i] } }
+        assert h == 0 || step == 1
+        for i in 0..3u64 { before[i] = x[i] }
+        assert distance(3, 3, mut x) == h
+    }
+}
+
+test "refuses more than 64 bits" {
+    let none: [u64; 0] = []
+    let out: [u64; 0] = []
+    assert points(13, 5, none, mut out) == -2
+}
+
+test "one dimension with 64 bits" {
+    let x: [u64; 1] = [0]
+    point(64, 1, std.u64.MAX, mut x)
+    assert distance(64, 1, mut x) == std.u64.MAX
+}

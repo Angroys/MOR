@@ -1,0 +1,382 @@
+/// Curly quotes, dashes and ellipses for HTML text, after the Python library smartypants.
+namespace mor_smartypants
+
+/// Letters and digits between U+0080 and U+05FF, as first and last character.
+priv const LETTERS: [(u32, u32); 28] = [
+    (170, 170), (178, 179), (181, 181), (185, 186), (188, 190), (192, 214), (216, 246), (248, 705), (710, 721),
+    (736, 740), (748, 748), (750, 750), (880, 884), (886, 887), (890, 893), (895, 895), (902, 902), (904, 906),
+    (908, 908), (910, 929), (931, 1013), (1015, 1153), (1162, 1327), (1329, 1366), (1369, 1369), (1376, 1416),
+    (1488, 1514), (1519, 1522),
+]
+
+/// The character at `i` of well-formed UTF-8 text, or 0 at the end.
+priv fn char_at(t: [u8], i: u64) -> u32 {
+    if i >= t.len() { return 0 }
+    let b = t[i].to_u32()
+    if b < 0x80 { return b }
+    if b < 0xe0 { return ((b & 31) << 6) | (t[i + 1].to_u32() & 63) }
+    if b < 0xf0 { return ((b & 15) << 12) | ((t[i + 1].to_u32() & 63) << 6) | (t[i + 2].to_u32() & 63) }
+    ((b & 7) << 18) | ((t[i + 1].to_u32() & 63) << 12) | ((t[i + 2].to_u32() & 63) << 6) | (t[i + 3].to_u32() & 63)
+}
+
+priv fn char_before(t: [u8], i: u64) -> u32 {
+    if i == 0 { return 0 }
+    let at = i - 1
+    while t[at] & 0xc0 == 0x80 { at -= 1 }
+    char_at(t, at)
+}
+
+/// A letter, a digit or "_". Sets `unknown` for a character that this port has no table for.
+priv fn is_word(c: u32, mut unknown: bool) -> bool {
+    if c < 0x80 { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' }
+    if c < 0x600 {
+        for (first, last) in LETTERS { if c <= last { return c >= first } }
+        return false
+    }
+    if (c >= 0x3041 && c <= 0x3096) || (c >= 0x30a1 && c <= 0x30fa) || (c >= 0x4e00 && c <= 0x9fff) || (c >= 0xac00 && c <= 0xd7a3) {
+        return true
+    }
+    if (c >= 0x2000 && c <= 0x206f) || (c >= 0x2190 && c <= 0x23ff) || (c >= 0x3000 && c <= 0x3004) || (c >= 0x1f300 && c <= 0x1f64f) {
+        return false
+    }
+    unknown = true
+    false
+}
+
+priv fn is_space(c: u32) -> bool {
+    (c >= 9 && c <= 13) || (c >= 28 && c <= 32) || c == 0x85 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) ||
+        c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+priv fn is_digit(c: u32, mut unknown: bool) -> bool {
+    if c >= 0x80 { return is_word(c, mut unknown) && false }
+    c >= '0' && c <= '9'
+}
+
+priv fn starts(t: [u8], i: u64, text: str) -> bool {
+    let p: [u8] = text
+    if i + p.len() > t.len() { return false }
+    for k in 0..p.len() { if t[i + k] != p[k] { return false } }
+    true
+}
+
+priv fn ends(t: [u8], end: u64, text: str) -> bool { end >= text.len() && starts(t, end - text.len(), text) }
+
+/// Every `from` becomes `to`.
+priv fn swap(mut t: Vec<u8>, from: str, to: str) {
+    let p: [u8] = from
+    let at = std.bytes.find_byte(t, 0, t.len(), p[0])
+    if at >= t.len() { return }
+    let out: Vec<u8> = Vec.with_capacity<u8>(t.len() + 32)
+    let done: u64 = 0
+    while at < t.len() {
+        if starts(t, at, from) {
+            out.push_bytes(t[done..at])
+            out.push_bytes(to)
+            at += p.len()
+            done = at
+        } else { at += 1 }
+        at = std.bytes.find_byte(t, at, t.len(), p[0])
+    }
+    if done == 0 { return }
+    out.push_bytes(t[done..])
+    t = move out
+}
+
+fn escapes(mut t: Vec<u8>) {
+    let at = std.bytes.find_byte(t, 0, t.len(), '\\')
+    if at >= t.len() { return }
+    let out: Vec<u8> = Vec.with_capacity<u8>(t.len() + 32)
+    let i: u64 = 0
+    while i < t.len() {
+        let code = if t[i] == '\\' && i + 1 < t.len() {
+            match t[i + 1] { '\\' => "&#92;", '"' => "&#34;", '\'' => "&#39;", '.' => "&#46;", '-' => "&#45;", '`' => "&#96;", _ => "" }
+        } else { "" }
+        if code.len() > 0 { out.push_bytes(code); i += 2 } else { out.push(t[i]); i += 1 }
+    }
+    t = move out
+}
+
+fn dashes(mut t: Vec<u8>, how: u32) {
+    if how == 24 { swap(mut t, "---", "&#8212;"); swap(mut t, "--", "&#8211;") }
+    if how == 40 { swap(mut t, "---", "&#8211;"); swap(mut t, "--", "&#8212;") }
+    if how == 8 { swap(mut t, "--", "&#8212;") }
+}
+
+fn ellipses(mut t: Vec<u8>) { swap(mut t, "...", "&#8230;"); swap(mut t, ". . .", "&#8230;") }
+fn backticks(mut t: Vec<u8>) { swap(mut t, "``", "&#8220;"); swap(mut t, "''", "&#8221;") }
+fn single_backticks(mut t: Vec<u8>) { swap(mut t, "`", "&#8216;"); swap(mut t, "'", "&#8217;") }
+
+priv const ENTITIES: [(str, str, str, str); 7] = [
+    ("&#8211;", "\u{2013}", "&ndash;", "-"), ("&#8212;", "\u{2014}", "&mdash;", "--"),
+    ("&#8216;", "\u{2018}", "&lsquo;", "'"), ("&#8217;", "\u{2019}", "&rsquo;", "'"),
+    ("&#8220;", "\u{201c}", "&ldquo;", "\""), ("&#8221;", "\u{201d}", "&rdquo;", "\""),
+    ("&#8230;", "\u{2026}", "&hellip;", "..."),
+]
+
+fn entities(mut t: Vec<u8>, mode: u32) {
+    for (code, sign, name, plain) in ENTITIES {
+        match mode { 0 => swap(mut t, code, sign), 1 => swap(mut t, code, name), _ => swap(mut t, code, plain) }
+    }
+}
+
+/// The character after which a quote is a closing one.
+@inline
+priv fn closes(b: u8) -> bool {
+    !(b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == '[' || b == '{' || b == '(' || b == '-')
+}
+
+/// Whitespace, a dash or the entity of one stands before place `i`. The numbers of dashes are a comment in the library's
+/// pattern, so they don't count, and the two hexadecimal ones need another "&".
+priv fn opens(t: [u8], i: u64) -> bool {
+    if i == 0 { return false }
+    if t[i - 1] == ';' {
+        for e in ["&nbsp;", "&mdash;", "&ndash;", "&&#x2013;", "&&#x2014;"] { if ends(t, i, e) { return true } }
+        return false
+    }
+    ends(t, i, "--") || is_space(char_before(t, i))
+}
+
+priv fn is_sign(b: u8) -> bool { b > 32 && b < 127 && b != '&' && !(b >= '0' && b <= '9') && !(b >= 'A' && b <= 'Z') && !(b >= 'a' && b <= 'z') }
+
+/// One pass over the text: what each `quote` becomes, or "" to leave it. `kind` is the rule.
+priv fn pass(mut t: Vec<u8>, quote: u8, kind: u32, mut unknown: bool) {
+    let at = std.bytes.find_byte(t, 0, t.len(), quote)
+    if at >= t.len() { return }
+    let other: u8 = if quote == '"' { '\'' } else { '"' }
+    let opening = if quote == '"' { "&#8220;" } else { "&#8216;" }
+    let closing = if quote == '"' { "&#8221;" } else { "&#8217;" }
+    let out: Vec<u8> = Vec.with_capacity<u8>(t.len() + 64)
+    let done: u64 = 0
+    // The end of the last match, because matches do not overlap.
+    let free: u64 = 0
+    while at < t.len() {
+        let next = char_at(t, at + 1)
+        let code = ""
+        let taken: u64 = 1
+        match kind {
+            // The two quotes "' or '" before a word.
+            0 => if next == other.to_u32() && is_word(char_at(t, at + 2), mut unknown) {
+                code = if quote == '"' { "&#8220;&#8216;" } else { "&#8216;&#8220;" }
+                taken = 2
+            }
+            // The '80s after a word.
+            1 => if is_digit(next, mut unknown) && is_digit(char_at(t, at + 2), mut unknown) && char_at(t, at + 3) == 's' &&
+                is_word(char_before(t, at), mut unknown) { code = closing }
+            2 => if opens(t, at) && is_word(next, mut unknown) { code = opening }
+            // After a character, and not before whitespace, a digit or a lone "s".
+            3 => if at > free && closes(t[at - 1]) && !(at + 1 < t.len() && is_space(next)) && !is_digit(next, mut unknown) &&
+                !(next == 's' && !is_word(char_at(t, at + 2), mut unknown)) { code = closing }
+            4 => if at > free && closes(t[at - 1]) && at + 1 < t.len() {
+                if is_space(next) || (next == 's' && !is_word(char_at(t, at + 2), mut unknown)) { code = closing }
+            }
+            5 => if at + 1 < t.len() && is_space(next) { code = closing }
+            6 => if at > free && closes(t[at - 1]) { code = closing }
+            _ => { code = opening }
+        }
+        if code.len() > 0 {
+            out.push_bytes(t[done..at])
+            out.push_bytes(code)
+            done = at + taken
+            free = done
+            if kind == 4 {
+                // The character after the quote belongs to the match.
+                free += if next < 0x80 { 1 } else if next < 0x800 { 2 } else { 3 }
+            }
+            at = free
+        } else { at += 1 }
+        at = std.bytes.find_byte(t, at, t.len(), quote)
+    }
+    if done == 0 { return }
+    out.push_bytes(t[done..])
+    t = move out
+}
+
+priv fn swap_first(mut t: Vec<u8>, code: str) {
+    let out: Vec<u8> = Vec.with_capacity<u8>(t.len() + 16)
+    out.push_bytes(code)
+    out.push_bytes(t[1..])
+    t = move out
+}
+
+fn quotes(mut t: Vec<u8>, mut unknown: bool) {
+    // The library looks for a sign, a backslash and a "B" here.
+    if t.len() > 3 && (t[0] == '\'' || t[0] == '"') && is_sign(t[1]) && t[2] == '\\' && t[3] == 'B' {
+        let single = t[0] == '\''
+        swap_first(mut t, if single { "&#8217;" } else { "&#8221;" })
+    }
+    pass(mut t, '"', 0, mut unknown)
+    pass(mut t, '\'', 0, mut unknown)
+    pass(mut t, '\'', 1, mut unknown)
+    pass(mut t, '\'', 2, mut unknown)
+    pass(mut t, '\'', 3, mut unknown)
+    pass(mut t, '\'', 4, mut unknown)
+    pass(mut t, '\'', 7, mut unknown)
+    pass(mut t, '"', 2, mut unknown)
+    pass(mut t, '"', 5, mut unknown)
+    if t.len() > 1 && t[0] == '"' && is_sign(t[1]) { swap_first(mut t, "&#8221;") }
+    pass(mut t, '"', 6, mut unknown)
+    pass(mut t, '"', 7, mut unknown)
+}
+
+/// The end of the tag or comment that starts at `i`, or 0.
+priv fn tag_end(t: [u8], i: u64) -> u64 {
+    if starts(t, i, "<!--") {
+        let k = std.bytes.find_byte(t, i + 4, t.len(), '-')
+        while k + 1 < t.len() {
+            if t[k + 1] == '-' {
+                let j = k + 2
+                while j < t.len() && is_space(char_at(t, j)) {
+                    j += 1
+                    while j < t.len() && t[j] & 0xc0 == 0x80 { j += 1 }
+                }
+                if j < t.len() && t[j] == '>' { return j + 1 }
+            }
+            k = std.bytes.find_byte(t, k + 1, t.len(), '-')
+        }
+    }
+    let k = std.bytes.find_byte(t, i, t.len(), '>')
+    if k < t.len() { k + 1 } else { 0 }
+}
+
+/// A comment with "--" inside counts as text.
+priv fn is_text(tag: [u8]) -> bool {
+    if !starts(tag, 0, "<!--") { return false }
+    let n = tag.len()
+    while n > 4 && tag[n - 1] == '>' { n -= 1 }
+    while n > 4 && is_space(char_before(tag[..n], n)) {
+        n -= 1
+        while n > 4 && tag[n] & 0xc0 == 0x80 { n -= 1 }
+    }
+    while n > 4 && tag[n - 1] == '-' { n -= 1 }
+    for k in 4..n { if k + 1 < n && tag[k] == '-' && tag[k + 1] == '-' { return true } }
+    false
+}
+
+priv const SKIP: [str; 8] = ["pre", "samp", "code", "tt", "kbd", "script", "style", "math"]
+
+/// Which skipped element starts or ends with this tag, or 8.
+priv fn skipped(tag: [u8], mut unknown: bool) -> u64 {
+    let from: u64 = if tag.len() > 1 && tag[1] == '/' { 2 } else { 1 }
+    for k in 0..SKIP.len() {
+        let name: [u8] = SKIP[k]
+        let same = true
+        for j in 0..name.len() {
+            let c = if from + j < tag.len() { tag[from + j] } else { 0u8 }
+            // Two other letters, U+017F and U+212A, count as "s" and "k" in Python.
+            if c == 0xc5 || c == 0xe2 { unknown = true }
+            if (c | 32) != name[j] || c < 'A' { same = false; break }
+        }
+        if same { return k }
+    }
+    8
+}
+
+fn smartypants(text: [u8], attr: u32, mut unknown: bool) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(text.len() + text.len() / 8 + 64)
+    let open: Vec<u64> = []
+    let inside = false
+    let last: u32 = 0
+    let done: u64 = 0
+    let ending = false
+    while done < text.len() {
+        // The text before the next tag, then the tag.
+        let start = if ending { text.len() } else { std.bytes.find_byte(text, done, text.len(), '<') }
+        let end = if start < text.len() { tag_end(text, start) } else { 0u64 }
+        if end == 0 { ending = true; start = text.len(); end = start }
+        for part in 0..2u64 {
+            let token = if part == 0 { text[done..start] } else { text[start..end] }
+            if token.len() == 0 { continue }
+            if part == 1 && !is_text(token) {
+                out.push_bytes(token)
+                let k = skipped(token, mut unknown)
+                if k == 8 { continue }
+                if token[1] != '/' { open.push(k); inside = true } else {
+                    if open.len() > 0 && open[open.len() - 1] == k { open.truncate(open.len() - 1) }
+                    if open.len() == 0 { inside = false }
+                }
+                continue
+            }
+            let ends_with = char_before(token, token.len())
+            if inside { out.push_bytes(token) } else {
+                let t = token.to_vec()
+                escapes(mut t)
+                if attr & 128 != 0 { swap(mut t, "&quot;", "\"") }
+                dashes(mut t, attr & 56)
+                if attr & 64 != 0 { ellipses(mut t) }
+                if attr & 6 == 2 { backticks(mut t) }
+                if attr & 6 == 6 { single_backticks(mut t) }
+                if attr & 1 != 0 {
+                    if t.len() == 1 && (t[0] == '\'' || t[0] == '"') {
+                        let single = t[0] == '\''
+                        let close = last != 0 && !is_space(last)
+                        t.clear()
+                        t.push_bytes(if single { if close { "&#8217;" } else { "&#8216;" } } else if close { "&#8221;" } else { "&#8220;" })
+                    } else { quotes(mut t, mut unknown) }
+                }
+                if attr & 768 != 0 { entities(mut t, (attr >> 8 & 3) - 1) }
+                out.push_bytes(t)
+            }
+            last = ends_with
+        }
+        done = end
+    }
+    out
+}
+
+@export("smartypants_run")
+pub fn export_run(text: [u8], attr: u32, mut out: [u8]) -> i64 {
+    let unknown = false
+    let data = smartypants(text, attr, mut unknown)
+    if unknown { return -2 }
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+/// One of the `convert_` functions.
+@export("smartypants_convert")
+pub fn export_convert(text: [u8], what: u32, mut out: [u8]) -> i64 {
+    let unknown = false
+    let t = text.to_vec()
+    match what {
+        0 => quotes(mut t, mut unknown)
+        1 => backticks(mut t)
+        2 => single_backticks(mut t)
+        3 => dashes(mut t, 8)
+        4 => dashes(mut t, 24)
+        5 => dashes(mut t, 40)
+        6 => ellipses(mut t)
+        7 => escapes(mut t)
+        _ => entities(mut t, what - 8)
+    }
+    if unknown { return -2 }
+    if t.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, t) }
+    t.len().to_i64()
+}
+
+priv fn run(text: str, attr: u32) -> str {
+    let unknown = false
+    std.bytes.to_str(smartypants(text, attr, mut unknown)) ?? ""
+}
+
+test "examples of the documentation" {
+    assert run("\"foo\" -- bar", 75) == "&#8220;foo&#8221; &#8212; bar"
+    assert run("\"foo\" -- bar", 8) == "\"foo\" &#8212; bar"
+    assert run("\"smarty\" \\\"pants\\\"", 75) == "&#8220;smarty&#8221; &#34;pants&#34;"
+    assert run("\"Isn't this fun?\"", 1) == "&#8220;Isn&#8217;t this fun?&#8221;"
+    assert run("``Isn't this fun?''", 2) == "&#8220;Isn't this fun?&#8221;"
+    assert run("Huh...?", 64) == "Huh&#8230;?"
+}
+
+test "old dashes" {
+    assert run("Life itself is the proper binge. --- Julia Child (1912--2004)", 24) ==
+        "Life itself is the proper binge. &#8212; Julia Child (1912&#8211;2004)"
+    assert run("Buckminster Fuller -- (1895---1983)", 40) == "Buckminster Fuller &#8212; (1895&#8211;1983)"
+}
+
+test "tags stay as they are" {
+    assert run("<a title=\"x\">\"y\"</a> <pre>\"z\"</pre> '80s", 1) ==
+        "<a title=\"x\">&#8220;y&#8221;</a> <pre>\"z\"</pre> &#8216;80s"
+    assert run("<!-- a \"b\" --> \"c\"", 257) == "<!-- a \"b\" --> \u{201c}c\u{201d}"
+    assert run("", 75) == ""
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "mor_colormath"
+    ffi: Ffi { symbols: ["colormath_*"] }
+}

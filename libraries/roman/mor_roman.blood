@@ -1,0 +1,98 @@
+/// Roman numerals, after the Python library roman by Mark Pilgrim.
+namespace mor_roman
+
+priv const VALUES: [u64; 13] = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+priv const NAMES: [u8; 26] = b"M CMD CDC XCL XLX IXV IVI "
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+priv fn put_roman(number: u64, mut out: Vec<u8>) {
+    if number == 0 { out.push('N'); return }
+    let n = number
+    for k in 0..13u64 {
+        while n >= VALUES[k] {
+            out.push(NAMES[2 * k])
+            if NAMES[2 * k + 1] != ' ' { out.push(NAMES[2 * k + 1]) }
+            n -= VALUES[k]
+        }
+    }
+}
+
+priv fn upper(b: u8) -> u8 { if b >= 'a' && b <= 'z' { b - 32 } else { b } }
+
+/// Reads up to `max` letters `one`, and returns how many.
+priv fn run(text: [u8], mut at: u64, one: u8, max: u64) -> u64 {
+    let n = 0u64
+    while n < max && at < text.len() && upper(text[at]) == one { at += 1; n += 1 }
+    n
+}
+
+/// One decimal place: 9, 4, or an optional 5 and up to three ones.
+priv fn place(text: [u8], mut at: u64, one: u8, five: u8, ten: u8) -> u64 {
+    if at + 1 < text.len() && upper(text[at]) == one {
+        let next = upper(text[at + 1])
+        if next == ten { at += 2; return 9 }
+        if next == five { at += 2; return 4 }
+    }
+    let base = run(text, mut at, five, 1) * 5
+    base + run(text, mut at, one, 3)
+}
+
+/// `.None` if the text is not a well formed numeral from 1 to 4999.
+fn from_roman(text: [u8]) -> Option<u64> {
+    if text.len() == 0 { return .None }
+    let at = 0u64
+    let thousands = run(text, mut at, 'M', 4)
+    let hundreds = place(text, mut at, 'C', 'D', 'M')
+    let tens = place(text, mut at, 'X', 'L', 'C')
+    let ones = place(text, mut at, 'I', 'V', 'X')
+    if at < text.len() { return .None }
+    .Some(thousands * 1000 + hundreds * 100 + tens * 10 + ones)
+}
+
+/// `number` is 0 to 4999, which the caller checks. The longest result has 16 letters.
+@export("roman_to")
+pub fn export_to(number: u32, mut out: [u8]) -> i64 {
+    let text: Vec<u8> = Vec.with_capacity<u8>(16)
+    put_roman(number.to_u64(), mut text)
+    copy_out(text, mut out)
+}
+
+@export("roman_to_many")
+pub fn export_to_many(numbers: [u32], mut out: [u8]) -> i64 {
+    let text: Vec<u8> = Vec.with_capacity<u8>(numbers.len() * 8)
+    for n in numbers {
+        if n >= 5000 { return -1 }
+        if text.len() > 0 { text.push(' ') }
+        put_roman(n.to_u64(), mut text)
+    }
+    copy_out(text, mut out)
+}
+
+@export("roman_from")
+pub fn export_from(text: [u8]) -> i64 {
+    match from_roman(text) { .Some(n) => n.to_i64(), .None => -1 }
+}
+
+priv fn text_of(n: u64) -> Vec<u8> { let out: Vec<u8> = []; put_roman(n, mut out); out }
+
+test "known values" {
+    assert text_of(1994) == b"MCMXCIV"
+    assert text_of(0) == b"N"
+    assert from_roman(b"mmxxvi") == .Some(2026)
+}
+
+test "every number comes back" {
+    for n in 1..5000u64 { assert from_roman(text_of(n)) == .Some(n) }
+}
+
+test "refuses numerals that are not well formed" {
+    assert from_roman(b"IIII").is_none()
+    assert from_roman(b"MMMMM").is_none()
+    assert from_roman(b"IXI").is_none()
+    assert from_roman(b"VX").is_none()
+    assert from_roman(b"").is_none()
+}

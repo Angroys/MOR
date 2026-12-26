@@ -34,7 +34,12 @@ This repository has one folder per topic, and each folder has a README that list
 - [`apps/`](apps/README.md): apps, with links to their repositories
 - [`libraries/`](libraries/README.md): Python libraries
 
-To add something, edit the README of its topic. An app belongs in the main list only after it passed its tests and a second
+A library port lives in its own folder, `libraries/<name>/`, with the Blood code, a small Python side and a `suite.py`
+that compares it with the original and times both. [`libraries/base58`](libraries/base58) is a short example to copy. Run
+`python3 libraries/run.py all <name>` before you open a pull request. It also writes the port's README and the topic pages,
+so don't edit those by hand.
+
+To add something else, edit the README of its topic. An app belongs in the main list only after it passed its tests and a second
 check. Until then it goes under "Being built", without numbers. If the counts change, update the main README too.
 
 A new topic gets a new folder with a README, and a row in the table at the top of the main README. Create it when there is

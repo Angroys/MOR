@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.1863555714285714,
+    "high": 2.162438746185449,
+    "low": 1.9090394607567829,
+    "original_ms": 2.5107473333333337,
+    "speedup": 2.116353135434743,
+    "task": "Read 500 numbers in the millions"
+   },
+   {
+    "blood_ms": 0.87355875,
+    "high": 0.8374717282154756,
+    "low": 0.8004841918250404,
+    "original_ms": 0.7086144,
+    "speedup": 0.8111811598246825,
+    "task": "Read 600 short numbers"
+   },
+   {
+    "blood_ms": 0.0016401989405532666,
+    "high": 1.73406251418367,
+    "low": 1.5752060845989309,
+    "original_ms": 0.0026371669165417295,
+    "speedup": 1.6078335690499648,
+    "task": "Read one decimal number"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.1"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 637,
+  "failed": 0,
+  "refused": 2
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 637,
+  "failed": 0,
+  "refused": 2
+ }
+}

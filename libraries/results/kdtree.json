@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.8498231818181817,
+    "high": 6.593145573025843,
+    "low": 6.133596983063936,
+    "original_ms": 5.388409,
+    "speedup": 6.340623691238446,
+    "task": "Nearest of 2,000 points, 100 times"
+   },
+   {
+    "blood_ms": 2.8715075,
+    "high": 4.899437245379428,
+    "low": 4.306485409064387,
+    "original_ms": 13.086491,
+    "speedup": 4.557359157167446,
+    "task": "10 nearest of 2,000 points, 100 times"
+   },
+   {
+    "blood_ms": 1.5791946000000001,
+    "high": 5.418179170538593,
+    "low": 4.305625930998457,
+    "original_ms": 7.594087,
+    "speedup": 4.808835465876086,
+    "task": "Build a tree of 2,000 points"
+   },
+   {
+    "blood_ms": 0.014134910447761195,
+    "high": 2.1547893746563065,
+    "low": 1.946162687579171,
+    "original_ms": 0.027839657142857143,
+    "speedup": 1.9695672813595095,
+    "task": "Build a tree of 5 points and search once"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.1.1"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 536,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 536,
+  "failed": 0,
+  "refused": 0
+ }
+}

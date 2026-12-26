@@ -1,0 +1,519 @@
+/// Reads unified diffs, after the Python library unidiff.
+namespace mor_unidiff
+
+enum Bad { Diff { line: u64, kind: u64 }, Unsupported }
+
+@derive(Copy) struct Span { from: u64 = 0, to: u64 = 0 }
+
+/// A line of a hunk. `kind` is one of ` +-\` or 0 for an empty line after the hunk. A number of 0 stands for none.
+@derive(Copy) struct Line { kind: u8, value: Span, source: u64, target: u64, at: u64 }
+
+struct Hunk { numbers: [u64; 4], section: Span, lines: Vec<Line>, added: u64, removed: u64 }
+
+/// A name or mode is a span of the text. Names can also be `/dev/null`, and other values `none`.
+struct File {
+    source: Span
+    target: Span
+    source_null: bool = false
+    target_null: bool = false
+    source_time: Span = Span {}
+    target_time: Span = Span {}
+    source_mode: Span = Span {}
+    target_mode: Span = Span {}
+    binary: bool = false
+    has_info: bool = false
+    info: Vec<Span> = []
+    at: u64 = 0
+    hunks: Vec<Hunk> = []
+}
+
+priv fn starts(t: [u8], at: u64, end: u64, word: [u8]) -> bool { at + word.len() <= end && t[at..at + word.len()] == word }
+
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn hex(c: u8) -> bool { digit(c) || (c >= 'a' && c <= 'f') }
+
+/// The first tab or line break from `at`, or `end`.
+priv fn field_end(t: [u8], at: u64, end: u64) -> u64 {
+    let i = at
+    while i < end && t[i] != '\t' && t[i] != '\n' { i += 1 }
+    i
+}
+
+/// `"?a/` or `"?b/` with at least one more character. Returns whether it is there.
+priv fn prefixed(t: [u8], at: u64, end: u64, letter: u8) -> bool {
+    let i = if at < end && t[at] == '"' { at + 1 } else { at }
+    i + 2 < end && t[i] == letter && t[i + 1] == '/'
+}
+
+/// The two names of a `diff --git` line, tried in the order of the original.
+priv fn git_names(t: [u8], line: Span) -> Option<(Span, Span)> {
+    if !starts(t, line.from, line.to, b"diff --git ") { return .None }
+    let from = line.from + 11
+    let end = field_end(t, from, line.to)
+    if prefixed(t, from, end, 'a') {
+        let first = if t[from] == '"' { from + 4 } else { from + 3 }
+        let i = end
+        while i > first {
+            i -= 1
+            if t[i] == ' ' && prefixed(t, i + 1, end, 'b') { return .Some((Span { from, to: i }, Span { from: i + 1, to: end })) }
+        }
+    }
+    // Names such as `svn://...`: the last `://` that leaves room for a second one after a space.
+    let stop = std.bytes.find_byte(t, from, line.to, '\n')
+    let p = stop
+    while p > from {
+        p -= 1
+        if !starts(t, p, stop, b"://") { continue }
+        let i = field_end(t, p + 3, stop)
+        while i > p + 4 {
+            i -= 1
+            if t[i] != ' ' { continue }
+            let q = stop
+            while q > i + 1 {
+                q -= 1
+                if starts(t, q, stop, b"://") && field_end(t, q + 3, stop) > q + 3 {
+                    return .Some((Span { from, to: i }, Span { from: i + 1, to: field_end(t, q + 3, stop) }))
+                }
+            }
+        }
+    }
+    let i = end
+    while i > from + 1 {
+        i -= 1
+        if t[i] == ' ' && i + 1 < end { return .Some((Span { from, to: i }, Span { from: i + 1, to: end })) }
+    }
+    .None
+}
+
+/// The digits after `word`, up to the end of the line.
+priv fn mode(t: [u8], line: Span, word: [u8]) -> Option<Span> fails { Bad } {
+    if !starts(t, line.from, line.to, word) { return .None }
+    let from = line.from + word.len()
+    mode_at(t, from, line.to)?
+}
+
+priv fn mode_at(t: [u8], from: u64, end: u64) -> Option<Span> fails { Bad } {
+    let i = from
+    while i < end && digit(t[i]) { i += 1 }
+    if i < end && t[i] >= 0x80 { fail .Unsupported }
+    if i > from && (i == end || (t[i] == '\n' && i + 1 == end)) { .Some(Span { from, to: i }) } else { .None }
+}
+
+priv fn index_mode(t: [u8], line: Span) -> Option<Span> fails { Bad } {
+    if !starts(t, line.from, line.to, b"index ") { return .None }
+    let i = line.from + 6
+    let a = i
+    while i < line.to && hex(t[i]) { i += 1 }
+    if i == a || !starts(t, i, line.to, b"..") { return .None }
+    i += 2
+    let b = i
+    while i < line.to && hex(t[i]) { i += 1 }
+    if i == b || i >= line.to || t[i] != ' ' { return .None }
+    mode_at(t, i + 1, line.to)?
+}
+
+/// The name and the time after a tab, for `--- ` and `+++ `.
+priv fn name_time(t: [u8], line: Span) -> (Span, Span) {
+    let from = line.from + 4
+    let end = field_end(t, from, line.to)
+    let time = Span {}
+    if end < line.to && t[end] == '\t' {
+        let stop = std.bytes.find_byte(t, end, line.to, '\n')
+        if stop > end + 1 { time = Span { from: end + 1, to: stop } }
+    }
+    (Span { from, to: end }, time)
+}
+
+/// `(\d+)(?:,(\d+))?`. Returns the end, or 0.
+priv fn pair(t: [u8], at: u64, end: u64, mut numbers: [u64], k: u64) -> u64 fails { Bad } {
+    let i = at
+    for part in 0..2u64 {
+        let from = i
+        let x: u64 = 0
+        while i < end && digit(t[i]) {
+            if x > 100000000000000000 { fail .Unsupported }
+            x = x * 10 + (t[i] - '0').to_u64()
+            i += 1
+        }
+        if i < end && t[i] >= 0x80 { fail .Unsupported }
+        if i == from { return if part == 0 { 0 } else { from - 1 } }
+        numbers[k + part] = x
+        if part == 0 {
+            numbers[k + 1] = 1
+            if i >= end || t[i] != ',' { return i }
+            i += 1
+        }
+    }
+    i
+}
+
+priv fn hunk_header(t: [u8], line: Span) -> Option<Hunk> fails { Bad } {
+    if !starts(t, line.from, line.to, b"@@ -") { return .None }
+    let h = Hunk { numbers: [0; 4], section: Span {}, lines: [], added: 0, removed: 0 }
+    let i = pair(t, line.from + 4, line.to, mut h.numbers, 0)?
+    if i == 0 || !starts(t, i, line.to, b" +") { return .None }
+    i = pair(t, i + 2, line.to, mut h.numbers, 2)?
+    if i == 0 || !starts(t, i, line.to, b" @@") { return .None }
+    i += 3
+    if i < line.to && t[i] == ' ' { i += 1 }
+    h.section = Span { from: i, to: std.bytes.find_byte(t, i, line.to, '\n') }
+    .Some(h)
+}
+
+priv fn time_char(c: u8) -> bool {
+    digit(c) || c == ':' || c == '+' || c == '-' || c == ' ' || (c >= 9 && c <= 13) || (c >= 28 && c <= 31)
+}
+
+priv fn changed(t: [u8], at: u64, end: u64) -> bool { starts(t, at, end, b" differ") || starts(t, at, end, b" has changed") }
+
+/// What follows a name in a `Binary files` line: an optional time, then, for the first name, an optional second name, and
+/// ` differ` or ` has changed`. Returns whether it is there, and the second name.
+priv fn binary_rest(t: [u8], at: u64, end: u64, first: bool) -> (bool, Span) {
+    let stops: Vec<u64> = []
+    if at < end && t[at] == '\t' {
+        let i = at + 1
+        while i < end && time_char(t[i]) { i += 1 }
+        while i > at + 1 {
+            stops.push(i)
+            i -= 1
+        }
+    }
+    stops.push(at)
+    for i in stops {
+        if first && starts(t, i, end, b" and ") {
+            let from = i + 5
+            let j = from
+            while j < end && t[j] != '\t' {
+                j += 1
+                if binary_rest(t, j, end, false).0 { return (true, Span { from, to: j }) }
+            }
+        }
+        if changed(t, i, end) { return (true, Span {}) }
+    }
+    (false, Span {})
+}
+
+priv fn binary_names(t: [u8], line: Span) -> Option<(Span, Span)> {
+    let from = if starts(t, line.from, line.to, b"Binary files ") { line.from + 13 }
+        else if starts(t, line.from, line.to, b"Binary file ") { line.from + 12 } else { return .None }
+    let i = from
+    while i < line.to && t[i] != '\t' {
+        i += 1
+        let (found, second) = binary_rest(t, i, line.to, true)
+        if found {
+            let name = Span { from, to: i }
+            return .Some((name, if second.to > 0 { second } else { name }))
+        }
+    }
+    .None
+}
+
+/// Moves to the next line, with its line break.
+priv fn next_line(t: [u8], mut at: u64) -> Span {
+    let from = at
+    let end = std.bytes.find_byte(t, from, t.len(), '\n')
+    at = if end < t.len() { end + 1 } else { end }
+    Span { from, to: at }
+}
+
+priv fn read_hunk(t: [u8], mut h: Hunk, mut at: u64, mut number: u64, keep: bool) fails { Bad } {
+    let source = h.numbers[0]
+    let target = h.numbers[2]
+    let source_end = source + h.numbers[1]
+    let target_end = target + h.numbers[3]
+    while at < t.len() {
+        let s = next_line(t, mut at)
+        number += 1
+        let kind = t[s.from]
+        let value = Span { from: s.from + 1, to: s.to }
+        if kind == '\r' || kind == '\n' {
+            kind = ' '
+            let two = s.from + 1 < s.to && (t[s.from + 1] == '\r' || t[s.from + 1] == '\n')
+            value = Span { from: s.from, to: s.from + (if two { 2 } else { 1 }) }
+        }
+        let line = Line { kind, value, source: 0, target: 0, at: number }
+        if kind == '+' {
+            line.target = target
+            target += 1
+            h.added += 1
+        } else if kind == '-' {
+            line.source = source
+            source += 1
+            h.removed += 1
+        } else if kind == ' ' {
+            line.source = source
+            line.target = target
+            source += 1
+            target += 1
+        } else if kind != '\\' { fail .Diff { line: number, kind: 1 } }
+        if source > source_end || target > target_end { fail .Diff { line: number, kind: 2 } }
+        // Line numbers are stored plus one, so that 0 means none.
+        if kind == '-' || kind == ' ' { line.source += 1 }
+        if kind == '+' || kind == ' ' { line.target += 1 }
+        if keep { h.lines.push(line) }
+        if source == source_end && target == target_end { break }
+    }
+    if source < source_end || target < target_end { fail .Diff { line: number, kind: 3 } }
+}
+
+/// `keep` is false to read only the numbers of lines, without their text.
+fn parse(t: [u8], keep: bool) -> Vec<File> fails { Bad } {
+    let files: Vec<File> = []
+    // Whether the last file is still being read, and whether lines go to its information.
+    let open = false
+    // Information without a file yet.
+    let pending: Vec<Span> = []
+    let has_info = false
+    let source = Span {}
+    let has_source = false
+    let source_time = Span {}
+    let at: u64 = 0
+    let number: u64 = 0
+    while at < t.len() {
+        let line = next_line(t, mut at)
+        number += 1
+        let last = files.len()
+        if git_names(t, line) is .Some((a, b)) {
+            files.push(File { source: a, target: b, has_info: true, info: [line], at: number })
+            source = a
+            has_source = true
+            open = true
+            has_info = true
+            continue
+        }
+        let info = false
+        if mode(t, line, b"new file mode ")? is .Some(m) {
+            if !open || !has_info { fail .Diff { line: number, kind: 4 } }
+            files[last - 1].source_null = true
+            files[last - 1].target_mode = m
+            info = true
+        } else if mode(t, line, b"deleted file mode ")? is .Some(m) {
+            if !open || !has_info { fail .Diff { line: number, kind: 4 } }
+            files[last - 1].target_null = true
+            files[last - 1].source_mode = m
+            info = true
+        } else if open && has_info {
+            if mode(t, line, b"old mode ")? is .Some(m) {
+                files[last - 1].source_mode = m
+                info = true
+            } else if mode(t, line, b"new mode ")? is .Some(m) {
+                files[last - 1].target_mode = m
+                info = true
+            } else if index_mode(t, line)? is .Some(m) {
+                if files[last - 1].source_mode.to == 0 { files[last - 1].source_mode = m }
+                if files[last - 1].target_mode.to == 0 { files[last - 1].target_mode = m }
+                info = true
+            }
+        }
+        if info {
+            files[last - 1].info.push(line)
+            continue
+        }
+        if starts(t, line.from, line.to, b"--- ") {
+            let (name, time) = name_time(t, line)
+            source = name
+            has_source = true
+            source_time = time
+            if open && !has_info { open = false } else if open { files[last - 1].source_time = time }
+            continue
+        }
+        if starts(t, line.from, line.to, b"+++ ") {
+            let (name, time) = name_time(t, line)
+            if open {
+                let f: view File = files[last - 1]
+                let equal = if f.target_null { t[name.from..name.to] == b"/dev/null" } else { t[name.from..name.to] == t[f.target.from..f.target.to] }
+                if !equal { fail .Diff { line: number, kind: 5 } }
+                files[last - 1].target_time = time
+            } else {
+                if !has_source { fail .Diff { line: number, kind: 5 } }
+                files.push(File { source, target: name, source_time, target_time: time, has_info, info: pending.clone(), at: number })
+                pending.clear()
+                has_info = false
+                open = true
+                has_source = false
+                source_time = Span {}
+            }
+            continue
+        }
+        if hunk_header(t, line)? is .Some(header) {
+            has_info = false
+            pending.clear()
+            if !open { fail .Diff { line: number, kind: 6 } }
+            let h = header.clone()
+            read_hunk(t, mut h, mut at, mut number, keep)?
+            files[last - 1].hunks.push(move h)
+            continue
+        }
+        if starts(t, line.from, line.to, b"\\ No newline at end of file") {
+            if !open || files[last - 1].hunks.len() == 0 { fail .Diff { line: number, kind: 7 } }
+            let k = files[last - 1].hunks.len() - 1
+            files[last - 1].hunks[k].lines.push(Line { kind: 1, value: Span {}, source: 0, target: 0, at: 0 })
+            continue
+        }
+        if line.to == line.from + 1 && t[line.from] == '\n' && open && files[last - 1].hunks.len() > 0 {
+            let k = files[last - 1].hunks.len() - 1
+            files[last - 1].hunks[k].lines.push(Line { kind: 0, value: line, source: 0, target: 0, at: 0 })
+            continue
+        }
+        if !has_info {
+            open = false
+            has_info = true
+            pending.clear()
+        }
+        if binary_names(t, line) is .Some((a, b)) {
+            source = a
+            has_source = true
+            if open {
+                files[last - 1].info.push(line)
+                files[last - 1].binary = true
+            } else {
+                pending.push(line)
+                files.push(File { source: a, target: b, binary: true, has_info: true, info: pending.clone(), at: number })
+                pending.clear()
+            }
+            has_info = false
+            open = false
+            continue
+        }
+        if t[line.from..line.to] == b"GIT binary patch\n" {
+            if !open { fail .Diff { line: number, kind: 8 } }
+            files[last - 1].binary = true
+            has_info = false
+            open = false
+            continue
+        }
+        if open { files[last - 1].info.push(line) } else { pending.push(line) }
+    }
+    files
+}
+
+priv fn push_json(mut out: Vec<u8>, text: [u8]) {
+    let digits: [u8; 16] = b"0123456789abcdef"
+    out.push('"')
+    let start: u64 = 0
+    for i in 0..text.len() {
+        let c = text[i]
+        if c >= 32 && c != '"' && c != '\\' { continue }
+        out.push_bytes(text[start..i])
+        start = i + 1
+        out.push('\\')
+        if c == '\n' { out.push('n') } else if c >= 32 { out.push(c) } else {
+            out.push_bytes(b"u00")
+            out.push(digits[(c >> 4).to_u64()])
+            out.push(digits[(c & 15).to_u64()])
+        }
+    }
+    out.push_bytes(text[start..text.len()])
+    out.push('"')
+}
+
+priv fn push_optional(mut out: Vec<u8>, t: [u8], s: Span) {
+    if s.to == 0 { out.push_bytes(b"null") } else { push_json(mut out, t[s.from..s.to]) }
+}
+
+priv fn push_number(mut out: Vec<u8>, plus_one: u64) {
+    if plus_one == 0 { out.push_bytes(b"null") } else { out.push_u64(plus_one - 1) }
+}
+
+fn json(t: [u8], files: Vec<File>) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(t.len() * 2 + 64)
+    out.push('[')
+    for i in 0..files.len() {
+        let f: view File = files[i]
+        if i > 0 { out.push(',') }
+        out.push('[')
+        if f.source_null { out.push_bytes(b"\"/dev/null\"") } else { push_json(mut out, t[f.source.from..f.source.to]) }
+        out.push(',')
+        if f.target_null { out.push_bytes(b"\"/dev/null\"") } else { push_json(mut out, t[f.target.from..f.target.to]) }
+        for s in [f.source_time, f.target_time] {
+            out.push(',')
+            push_optional(mut out, t, s)
+        }
+        out.push_bytes(if f.binary { ",true" } else { ",false" })
+        for s in [f.source_mode, f.target_mode] {
+            out.push(',')
+            push_optional(mut out, t, s)
+        }
+        out.push(',')
+        out.push_u64(f.at)
+        out.push(',')
+        if !f.has_info { out.push_bytes(b"null") } else {
+            out.push('[')
+            for k in 0..f.info.len() {
+                if k > 0 { out.push(',') }
+                push_json(mut out, t[f.info[k].from..f.info[k].to])
+            }
+            out.push(']')
+        }
+        out.push_bytes(b",[")
+        for k in 0..f.hunks.len() {
+            let h: view Hunk = f.hunks[k]
+            if k > 0 { out.push(',') }
+            out.push('[')
+            for x in h.numbers {
+                out.push_u64(x)
+                out.push(',')
+            }
+            push_json(mut out, t[h.section.from..h.section.to])
+            out.push(',')
+            out.push_u64(h.added)
+            out.push(',')
+            out.push_u64(h.removed)
+            out.push_bytes(b",[")
+            for n in 0..h.lines.len() {
+                let line = h.lines[n]
+                if n > 0 { out.push(',') }
+                if line.kind == 1 {
+                    out.push_bytes(b"[\" No newline at end of file\\n\",\"\\\\\",null,null,null]")
+                    continue
+                }
+                out.push('[')
+                push_json(mut out, t[line.value.from..line.value.to])
+                out.push(',')
+                if line.kind == 0 { out.push_bytes(b"\"\"") } else { push_json(mut out, [line.kind]) }
+                out.push(',')
+                push_number(mut out, line.source)
+                out.push(',')
+                push_number(mut out, line.target)
+                out.push(',')
+                if line.at == 0 { out.push_bytes(b"null") } else { out.push_u64(line.at) }
+                out.push(']')
+            }
+            out.push_bytes(b"]]")
+        }
+        out.push_bytes(b"]]")
+    }
+    out.push(']')
+    out
+}
+
+/// The files as JSON. A problem is minus (line * 16 + kind), and -2 is a diff that the port does not cover.
+@export("unidiff_parse")
+pub fn export_parse(text: [u8], keep: bool, mut out: [u8]) -> i64 {
+    let files = try { parse(text, keep)? } catch { Bad.Diff { line, kind } => return 0 - (line * 16 + kind).to_i64(), Bad.Unsupported => return -2 }
+    let v = json(text, files)
+    if v.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, v) }
+    v.len().to_i64()
+}
+
+priv fn read(t: [u8]) -> Vec<u8> {
+    match try parse(t, true) { .Ok(f) => json(t, f), .Err(_) => b"error".to_vec() }
+}
+
+test "a small diff" {
+    assert read(b"--- a/x\n+++ b/x\n@@ -1 +1 @@ f()\n-a\n+b\n")
+        == b"[[\"a/x\",\"b/x\",null,null,false,null,null,2,null,[[1,1,1,1,\"f()\",1,1,[[\"a\\n\",\"-\",1,null,4],[\"b\\n\",\"+\",null,1,5]]]]]]"
+}
+
+test "a git header with modes" {
+    assert read(b"diff --git a/x b/y z\nnew file mode 100644\n")
+        == b"[[\"/dev/null\",\"b/y z\",null,null,false,null,\"100644\",1,[\"diff --git a/x b/y z\\n\",\"new file mode 100644\\n\"],[]]]"
+}
+
+test "refuses hunks of the wrong length" {
+    assert read(b"--- a\n+++ b\n@@ -1,2 +1 @@\n-a\n+b\n") == b"error"
+    assert read(b"--- a\n+++ b\n@@ -1 +1 @@\n-a\n-b\n") == b"error"
+    assert read(b"@@ -1 +1 @@\n-a\n+b\n") == b"error"
+    assert read(b"+++ b\n") == b"error"
+}

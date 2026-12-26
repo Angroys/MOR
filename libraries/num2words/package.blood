@@ -1,0 +1,4 @@
+Package {
+    name: "mor_num2words"
+    ffi: Ffi { symbols: ["num2words_*"] }
+}

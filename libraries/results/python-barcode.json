@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.8537676,
+    "high": 2.1700583237474276,
+    "low": 1.9186161863530542,
+    "original_ms": 1.701953,
+    "speedup": 1.9934616867634707,
+    "task": "200 EAN-13 codes"
+   },
+   {
+    "blood_ms": 0.39069470588235294,
+    "high": 6.590467051689001,
+    "low": 5.486497106443615,
+    "original_ms": 2.3789233333333333,
+    "speedup": 6.088957176833825,
+    "task": "100 Code 128 codes of 20 characters"
+   },
+   {
+    "blood_ms": 0.35411204545454544,
+    "high": 3.1866046328613433,
+    "low": 2.6968556957510463,
+    "original_ms": 0.99344125,
+    "speedup": 2.805443256596365,
+    "task": "100 Code 39 codes of 20 characters"
+   },
+   {
+    "blood_ms": 0.0023248556352891514,
+    "high": 0.8621763004959696,
+    "low": 0.8157849953510775,
+    "original_ms": 0.0019345989707046714,
+    "speedup": 0.8321372481539301,
+    "task": "Bars of one letter in Code 128"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.16.1"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 3912,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 3912,
+  "failed": 0,
+  "refused": 0
+ }
+}

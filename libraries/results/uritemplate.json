@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.020713130337078653,
+    "high": 9.214744839762282,
+    "low": 7.68525309947228,
+    "original_ms": 0.17481533333333335,
+    "speedup": 8.439831666602116,
+    "task": "Fill 4 templates of a web API"
+   },
+   {
+    "blood_ms": 0.4713091875,
+    "high": 4.601470522645675,
+    "low": 4.166535815687703,
+    "original_ms": 2.163546,
+    "speedup": 4.590502492591448,
+    "task": "Fill one parsed template 100 times"
+   },
+   {
+    "blood_ms": 0.011198979695431472,
+    "high": 4.912558371239961,
+    "low": 4.092598034997602,
+    "original_ms": 0.04897591129032258,
+    "speedup": 4.373247619182834,
+    "task": "Names of the variables in 4 templates"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "4.2.0"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 3261,
+  "failed": 0,
+  "refused": 7
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 3261,
+  "failed": 0,
+  "refused": 7
+ }
+}

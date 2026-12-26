@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.5402956,
+    "high": 121.19155170055905,
+    "low": 105.16654556023835,
+    "original_ms": 60.525098,
+    "speedup": 112.02219303655258,
+    "task": "Find a read of 158 letters in 300"
+   },
+   {
+    "blood_ms": 0.011817515297906603,
+    "high": 4.572336707046484,
+    "low": 4.042732589085839,
+    "original_ms": 0.04984411445783132,
+    "speedup": 4.217816791543387,
+    "task": "Align 5 letters with 8"
+   },
+   {
+    "blood_ms": 0.09190305194805194,
+    "high": 1.0309929777785256,
+    "low": 0.8946216549228654,
+    "original_ms": 0.08976614999999999,
+    "speedup": 0.9767483026650754,
+    "task": "The same with a new scoring matrix"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.3.7"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 341,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 341,
+  "failed": 0,
+  "refused": 0
+ }
+}

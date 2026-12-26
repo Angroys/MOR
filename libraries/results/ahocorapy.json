@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.413575,
+    "high": 14.400186654312476,
+    "low": 10.11886279137471,
+    "original_ms": 5.174177,
+    "speedup": 12.510855346672308,
+    "task": "2,000 keywords in a text of 30 KB"
+   },
+   {
+    "blood_ms": 0.00447751743772242,
+    "high": 0.48839112839490983,
+    "low": 0.42778614455891767,
+    "original_ms": 0.001995667108753316,
+    "speedup": 0.4457083945536686,
+    "task": "2 keywords in a line of 41 characters"
+   },
+   {
+    "blood_ms": 2.1189986666666667,
+    "high": 88.36990197489703,
+    "low": 31.89361655057184,
+    "original_ms": 77.914083,
+    "speedup": 36.76929307490519,
+    "task": "Build a tree of 2,000 keywords"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.8.0"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 312,
+  "failed": 0,
+  "refused": 3
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 312,
+  "failed": 0,
+  "refused": 3
+ }
+}

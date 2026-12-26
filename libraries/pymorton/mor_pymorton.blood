@@ -1,0 +1,133 @@
+/// Morton codes (Z-order curve), after the Python library pymorton. The masks are the ones of the original.
+namespace mor_pymorton
+
+priv fn part2(x: u64) -> u64 {
+    let n = x & 0xffff
+    n = (n | (n << 8)) & 0x00ff00ff
+    n = (n | (n << 4)) & 0x0f0f0f0f
+    n = (n | (n << 2)) & 0x33333333
+    (n | (n << 1)) & 0x55555555
+}
+
+priv fn part3(x: u64) -> u64 {
+    let n = x & 0x3ff
+    n = (n ^ (n << 16)) & 0xff0000ff
+    n = (n ^ (n << 8)) & 0x0300f00f
+    n = (n ^ (n << 4)) & 0x030c30c3
+    (n ^ (n << 2)) & 0x09249249
+}
+
+priv fn unpart2(x: u64) -> u64 {
+    let n = x & 0x55555555
+    n = (n ^ (n >> 1)) & 0x33333333
+    n = (n ^ (n >> 2)) & 0x0f0f0f0f
+    n = (n ^ (n >> 4)) & 0x00ff00ff
+    (n ^ (n >> 8)) & 0xffff
+}
+
+priv fn unpart3(x: u64) -> u64 {
+    let n = x & 0x09249249
+    n = (n ^ (n >> 2)) & 0x030c30c3
+    n = (n ^ (n >> 4)) & 0x0300f00f
+    n = (n ^ (n >> 8)) & 0xff0000ff
+    (n ^ (n >> 16)) & 0x3ff
+}
+
+@export("pymorton_interleave2")
+pub fn interleave2(x: u64, y: u64) -> u64 { part2(x) | (part2(y) << 1) }
+
+@export("pymorton_interleave3")
+pub fn interleave3(x: u64, y: u64, z: u64) -> u64 { part3(x) | (part3(y) << 1) | (part3(z) << 2) }
+
+/// x in the low 16 bits, y above.
+@export("pymorton_deinterleave2")
+pub fn deinterleave2(n: u64) -> u64 { unpart2(n) | (unpart2(n >> 1) << 16) }
+
+/// Ten bits each for x, y and z.
+@export("pymorton_deinterleave3")
+pub fn deinterleave3(n: u64) -> u64 { unpart3(n) | (unpart3(n >> 1) << 10) | (unpart3(n >> 2) << 20) }
+
+/// Codes for many points at once. `points` holds x, y, x, y ...
+@export("pymorton_interleave2_many")
+pub fn interleave2_many(points: [i64], mut out: [i64]) -> i64 {
+    let n = points.len() / 2
+    if out.len() < n { return n.to_i64() }
+    for i in 0..n { out[i] = (part2(points[2 * i].to_u64()) | (part2(points[2 * i + 1].to_u64()) << 1)).to_i64() }
+    n.to_i64()
+}
+
+/// Shifts an angle to 0 and up, as the original does it with Python's `%`.
+priv fn shifted(angle: f64, half: f64) -> f64 {
+    if angle > half {
+        angle % half + half
+    } else if angle < 0.0 - half {
+        (0.0 - ((0.0 - angle) % half)) + half
+    } else {
+        angle + half
+    }
+}
+
+fn latlng(lat: f64, lng: f64, mut out: [u8]) {
+    let x = shifted(lng, 180.0)
+    let y = shifted(lat, 90.0)
+    let step: f64 = 180.0
+    for i in 0..32u64 {
+        let digit: u8 = '0'
+        if y >= step { digit += 2; y -= step }
+        if x >= step { digit += 1; x -= step }
+        out[i] = digit
+        step = step / 2.0
+    }
+}
+
+@export("pymorton_interleave_latlng")
+pub fn export_latlng(lat: f64, lng: f64, mut out: [u8]) -> i64 {
+    if out.len() >= 32 { latlng(lat, lng, mut out) }
+    32
+}
+
+/// Writes latitude and longitude, not rounded. -1 if a character is not a digit.
+@export("pymorton_deinterleave_latlng")
+pub fn deinterleave_latlng(code: [u8], mut out: [f64]) -> i64 {
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    let step: f64 = 180.0
+    for i in 0..code.len() {
+        if code[i] < '0' || code[i] > '9' { return -1 }
+        if i < 32 {
+            let digit = code[i] - '0'
+            if digit & 2 != 0 { y += step }
+            if digit & 1 != 0 { x += step }
+            step = step / 2.0
+        }
+    }
+    out[0] = y - 90.0
+    out[1] = x - 180.0
+    1
+}
+
+test "known codes" {
+    assert interleave2(2, 7) == 46
+    assert interleave3(1, 2, 3) == 53
+    assert interleave2(0, 0) == 0
+}
+
+test "round trip" {
+    for i in 0..1000u64 {
+        let x = i * 61 % 65536
+        let y = i * 977 % 65536
+        assert deinterleave2(interleave2(x, y)) == x | (y << 16)
+    }
+    assert deinterleave3(53) == 1 | (2 << 10) | (3 << 20)
+}
+
+test "only the low bits count" {
+    assert interleave2(65536 + 5, 0) == interleave2(5, 0)
+}
+
+test "refuses a code with other characters" {
+    let out: [f64; 2] = [0.0; 2]
+    assert deinterleave_latlng(b"0312x", mut out) == -1
+    assert deinterleave_latlng(b"30", mut out) == 1
+    assert out[0] == 90.0
+}

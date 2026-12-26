@@ -1,0 +1,220 @@
+/// BlurHash encoding and decoding, after the Python library blurhash by Lorenz Diener,
+/// which follows the Swift implementation by Dag Ågren.
+namespace mor_blurhash
+
+priv const PI: f64 = 3.141592653589793
+priv const ALPHABET: [u8; 83] =
+    b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~"
+
+/// The number that `text` stands for in base 83, or `.None` if it has another character.
+fn base83_decode(text: [u8]) -> Option<i64> {
+    let value: i64 = 0
+    for c in text {
+        let digit: i64 = -1
+        for i in 0..83u64 { if ALPHABET[i] == c { digit = i.to_i64() } }
+        if digit < 0 { return .None }
+        value = value * 83 + digit
+    }
+    .Some(value)
+}
+
+priv fn base83_push(mut out: Vec<u8>, value: i64, length: u64) {
+    let scale: i64 = 1
+    for _ in 1..length { scale *= 83 }
+    for _ in 0..length {
+        out.push(ALPHABET[(value / scale % 83).to_u64()])
+        scale = scale / 83
+    }
+}
+
+fn srgb_to_linear(value: f64) -> f64 {
+    let v = value / 255.0
+    if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) }
+}
+
+fn linear_to_srgb(value: f64) -> i64 {
+    let v = if value > 0.0 { value } else { 0.0 }
+    if v > 1.0 { v = 1.0 }
+    if v <= 0.0031308 { (v * 12.92 * 255.0 + 0.5).to_i64() }
+    else { ((1.055 * std.f64.pow(v, 1.0 / 2.4) - 0.055) * 255.0 + 0.5).to_i64() }
+}
+
+priv fn sign_pow(value: f64, exp: f64) -> f64 {
+    std.f64.copysign(std.f64.pow(std.f64.abs(value), exp), value)
+}
+
+/// cos(pi * a * b / size) for each a below `count` and b below `size`, by a, then b.
+priv fn cosines(count: u64, size: u64) -> Vec<f64> {
+    let table: Vec<f64> = Vec.with_capacity<f64>(count * size)
+    for a in 0..count {
+        for b in 0..size {
+            table.push(std.f64.cos(PI * a.to_f64() * b.to_f64() / size.to_f64()))
+        }
+    }
+    table
+}
+
+priv fn quantize(value: f64, norm: f64) -> i64 {
+    let v = std.f64.floor(sign_pow(value / norm, 0.5) * 9.0 + 9.5)
+    if v < 0.0 { 0 } else if v > 18.0 { 18 } else { v.to_i64() }
+}
+
+/// `pixels` has three values per pixel, row by row. `.None` if a result is not a finite number.
+fn encode(pixels: [f64], width: u64, height: u64, nx: u64, ny: u64, is_linear: bool) -> Option<Vec<u8>> {
+    let count = width * height
+    let linear: Vec<f64> = Vec.with_capacity<f64>(count * 3)
+    if is_linear {
+        for i in 0..count * 3 { linear.push(pixels[i]) }
+    } else {
+        // Most values are whole numbers from 0 to 255, so their conversion is done once.
+        let known: Vec<f64> = []
+        for i in 0..256u64 { known.push(srgb_to_linear(i.to_f64())) }
+        for i in 0..count * 3 {
+            let v = pixels[i]
+            let whole = v >= 0.0 && v <= 255.0 && std.f64.floor(v) == v
+            linear.push(if whole { known[v.to_u64()] } else { srgb_to_linear(v) })
+        }
+    }
+    let cos_x = cosines(nx, width)
+    let cos_y = cosines(ny, height)
+    let factors: Vec<f64> = []
+    let largest: f64 = 0.0
+    let size = width.to_f64() * height.to_f64()
+    for j in 0..ny {
+        for i in 0..nx {
+            let norm: f64 = if i == 0 && j == 0 { 1.0 } else { 2.0 }
+            let row_x: Vec<f64> = []
+            for x in 0..width { row_x.push(norm * cos_x[i * width + x]) }
+            let r: f64 = 0.0
+            let g: f64 = 0.0
+            let b: f64 = 0.0
+            for y in 0..height {
+                let cy = cos_y[j * height + y]
+                let line = linear.view_of()[y * width * 3..(y + 1) * width * 3]
+                for x in 0..width {
+                    let basis = row_x[x] * cy
+                    r += basis * line[x * 3]
+                    g += basis * line[x * 3 + 1]
+                    b += basis * line[x * 3 + 2]
+                }
+            }
+            for v in [r / size, g / size, b / size] {
+                if !(std.f64.abs(v) <= std.f64.MAX) { return .None }
+                factors.push(v)
+                if (i > 0 || j > 0) && std.f64.abs(v) > largest { largest = std.f64.abs(v) }
+            }
+        }
+    }
+    let dc = (linear_to_srgb(factors[0]) << 16) + (linear_to_srgb(factors[1]) << 8) + linear_to_srgb(factors[2])
+    let q = std.f64.floor(largest * 166.0 - 0.5)
+    let quant: i64 = if q < 0.0 { 0 } else if q > 82.0 { 82 } else { q.to_i64() }
+    let norm = (quant + 1).to_f64() / 166.0
+    let out: Vec<u8> = []
+    base83_push(mut out, (nx - 1 + (ny - 1) * 9).to_i64(), 1)
+    base83_push(mut out, quant, 1)
+    base83_push(mut out, dc, 4)
+    for k in 1..nx * ny {
+        let value = quantize(factors[k * 3], norm) * 361 + quantize(factors[k * 3 + 1], norm) * 19
+            + quantize(factors[k * 3 + 2], norm)
+        base83_push(mut out, value, 2)
+    }
+    .Some(out)
+}
+
+/// Linear RGB values, three per pixel, row by row. `.None` if the text is not a BlurHash.
+fn decode(text: [u8], width: u64, height: u64, punch: f64) -> Option<Vec<f64>> {
+    if text.len() < 6 { return .None }
+    let size = base83_decode(text[0..1])?
+    let quant = base83_decode(text[1..2])?
+    let ny = (size / 9 + 1).to_u64()
+    let nx = (size % 9 + 1).to_u64()
+    let peak = (quant + 1).to_f64() / 166.0 * punch
+    if text.len() != 4 + 2 * nx * ny { return .None }
+    let dc = base83_decode(text[2..6])?
+    let colours: Vec<f64> = []
+    colours.push(srgb_to_linear((dc >> 16).to_f64()))
+    colours.push(srgb_to_linear(((dc >> 8) & 255).to_f64()))
+    colours.push(srgb_to_linear((dc & 255).to_f64()))
+    for k in 1..nx * ny {
+        let ac = base83_decode(text[4 + k * 2..6 + k * 2])?
+        for part in [ac / 361, ac / 19 % 19, ac % 19] {
+            colours.push(sign_pow((part.to_f64() - 9.0) / 9.0, 2.0) * peak)
+        }
+    }
+    let cos_x = cosines(nx, width)
+    let cos_y = cosines(ny, height)
+    let out: Vec<f64> = Vec.with_capacity<f64>(width * height * 3)
+    for y in 0..height {
+        for x in 0..width {
+            let r: f64 = 0.0
+            let g: f64 = 0.0
+            let b: f64 = 0.0
+            for j in 0..ny {
+                let cy = cos_y[j * height + y]
+                for i in 0..nx {
+                    let basis = cos_x[i * width + x] * cy
+                    let at = (i + j * nx) * 3
+                    r += colours[at] * basis
+                    g += colours[at + 1] * basis
+                    b += colours[at + 2] * basis
+                }
+            }
+            out.push(r)
+            out.push(g)
+            out.push(b)
+        }
+    }
+    .Some(out)
+}
+
+@export("blurhash_encode")
+pub fn export_encode(pixels: [f64], width: u64, height: u64, nx: u64, ny: u64, linear: bool, mut out: [u8]) -> i64 {
+    match encode(pixels, width, height, nx, ny, linear) {
+        .Some(v) => {
+            if v.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, v) }
+            v.len().to_i64()
+        }
+        .None => -2
+    }
+}
+
+/// Fills `out`, which has three values per pixel. Returns 1, or -1 if the text is not a BlurHash.
+@export("blurhash_decode_srgb")
+pub fn export_decode_srgb(text: [u8], width: u64, height: u64, punch: f64, mut out: [u8]) -> i64 {
+    let .Some(v) = decode(text, width, height, punch) else { return -1 }
+    for i in 0..v.len() { out[i] = linear_to_srgb(v[i]).to_u8() }
+    1
+}
+
+@export("blurhash_decode_linear")
+pub fn export_decode_linear(text: [u8], width: u64, height: u64, punch: f64, mut out: [f64]) -> i64 {
+    let .Some(v) = decode(text, width, height, punch) else { return -1 }
+    for i in 0..v.len() { out[i] = v[i] }
+    1
+}
+
+/// The number of components, x + 256 * y, or -1.
+@export("blurhash_size")
+pub fn export_size(text: [u8]) -> i64 {
+    if text.len() < 6 { return -1 }
+    match base83_decode(text[0..1]) { .Some(v) => v % 9 + 1 + 256 * (v / 9 + 1), .None => -1 }
+}
+
+test "one colour" {
+    let pixels: Vec<f64> = Vec.filled<f64>(12, 255.0)
+    let .Some(text) = encode(pixels, 2, 2, 1, 1, false) else { assert false; return }
+    assert text == b"00TSUA"
+    let .Some(back) = decode(text, 1, 1, 1.0) else { assert false; return }
+    assert linear_to_srgb(back[0]) == 255
+}
+
+test "colours survive the conversion to linear and back" {
+    for i in 0..256i64 { assert linear_to_srgb(srgb_to_linear(i.to_f64())) == i }
+}
+
+test "refuses a wrong length and unknown characters" {
+    assert decode(b"00TSU", 1, 1, 1.0).is_none()
+    assert decode(b"00TSUAA", 1, 1, 1.0).is_none()
+    assert decode(b"00TS A", 1, 1, 1.0).is_none()
+    assert export_size(b"LEHV6nWB2yk8pyo0adR*.7kCMdnj") == 4 + 256 * 3
+}

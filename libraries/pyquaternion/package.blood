@@ -1,0 +1,4 @@
+Package {
+    name: "mor_pyquaternion"
+    ffi: Ffi { symbols: ["pyquat_*"] }
+}

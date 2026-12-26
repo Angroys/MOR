@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.9677284285714285,
+    "high": 1.1779405884835603,
+    "low": 0.9576428017590095,
+    "original_ms": 1.0299737142857144,
+    "speedup": 1.0643210263091816,
+    "task": "Intervals at a point, 200 times in 2,000"
+   },
+   {
+    "blood_ms": 1.8783065,
+    "high": 12.691939087654347,
+    "low": 9.793851127946697,
+    "original_ms": 22.00446,
+    "speedup": 11.715052894721921,
+    "task": "Intervals in a range, 200 times in 2,000"
+   },
+   {
+    "blood_ms": 2.4677893333333336,
+    "high": 7.2278003432795925,
+    "low": 5.728942465542735,
+    "original_ms": 15.870924,
+    "speedup": 6.431231299051999,
+    "task": "Build a tree of 2,000 intervals"
+   },
+   {
+    "blood_ms": 0.014660009456264776,
+    "high": 2.079418689552334,
+    "low": 1.8532440787275384,
+    "original_ms": 0.028356423387096773,
+    "speedup": 1.9342704704040286,
+    "task": "Build a tree of 4 intervals and ask once"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "3.2.1"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 4626,
+  "failed": 0,
+  "refused": 2
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 4626,
+  "failed": 0,
+  "refused": 2
+ }
+}

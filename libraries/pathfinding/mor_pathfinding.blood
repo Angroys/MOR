@@ -1,0 +1,218 @@
+/// A* and Dijkstra on a grid, after the Python library pathfinding. Nodes are taken from the queue in the same order as
+/// in the original, so the port finds the same one of several equally short paths in the same number of steps.
+namespace mor_pathfinding
+
+priv const SQRT2: f64 = 1.4142135623730951
+priv const NONE: u32 = 0xffffffff
+
+@derive(Copy) priv struct Open { f: f64, order: u64, node: u32 }
+
+priv fn before(a: Open, b: Open) -> bool { a.f < b.f || (a.f == b.f && a.order < b.order) }
+
+priv fn push(mut heap: Vec<Open>, item: Open) {
+    heap.push(item)
+    let i = heap.len() - 1
+    while i > 0 && before(item, heap[(i - 1) / 2]) {
+        heap[i] = heap[(i - 1) / 2]
+        i = (i - 1) / 2
+    }
+    heap[i] = item
+}
+
+/// The heap must not be empty.
+priv fn pop(mut heap: Vec<Open>) -> Open {
+    let top = heap[0]
+    let last = heap[heap.len() - 1]
+    heap.truncate(heap.len() - 1)
+    let n = heap.len()
+    if n > 0 {
+        let i: u64 = 0
+        while 2 * i + 1 < n {
+            let child = 2 * i + 1
+            if child + 1 < n && before(heap[child + 1], heap[child]) { child += 1 }
+            if !before(heap[child], last) { break }
+            heap[i] = heap[child]
+            i = child
+        }
+        heap[i] = last
+    }
+    top
+}
+
+/// `heuristic`: 0 none, 1 Manhattan, 2 Euclidean, 3 Chebyshev, 4 octile.
+/// `diagonal`: 1 always, 2 never, 3 with at most one obstacle, 4 without obstacles.
+@derive(Copy) pub struct Rules {
+    pub width: u64, pub height: u64, pub wrap_x: bool, pub wrap_y: bool, pub heuristic: u64, pub diagonal: u64,
+    pub lightest: f64,
+}
+
+priv fn apart(a: u64, b: u64) -> f64 { if a > b { (a - b).to_f64() } else { (b - a).to_f64() } }
+
+priv fn estimate(r: Rules, node: u64, end: u64) -> f64 {
+    if r.heuristic == 0 { return 0.0 }
+    let dx = apart(node % r.width, end % r.width)
+    let dy = apart(node / r.width, end / r.width)
+    if r.wrap_x && dx > r.width.to_f64() / 2.0 { dx = r.width.to_f64() - dx }
+    if r.wrap_y && dy > r.height.to_f64() / 2.0 { dy = r.height.to_f64() - dy }
+    let h = if r.heuristic == 1 {
+        dx + dy
+    } else if r.heuristic == 2 {
+        (dx * dx + dy * dy).sqrt()
+    } else if r.heuristic == 3 {
+        if dy > dx { dy } else { dx }
+    } else if dx < dy {
+        (SQRT2 - 1.0) * dx + dy
+    } else {
+        (SQRT2 - 1.0) * dy + dx
+    }
+    h * r.lightest
+}
+
+/// One step from `at`: -1, 0 or 1. `.None` behind the border.
+priv fn step(at: u64, by: i64, size: u64, wrap: bool) -> Option<u64> {
+    if by < 0 {
+        if at > 0 { .Some(at - 1) } else if wrap { .Some(size - 1) } else { .None }
+    } else if by > 0 {
+        if at + 1 < size { .Some(at + 1) } else if wrap { .Some(0) } else { .None }
+    } else {
+        .Some(at)
+    }
+}
+
+priv fn neighbor(r: Rules, open: [bool], node: u64, dx: i64, dy: i64) -> u32 {
+    let .Some(x) = step(node % r.width, dx, r.width, r.wrap_x) else { return NONE }
+    let .Some(y) = step(node / r.width, dy, r.height, r.wrap_y) else { return NONE }
+    let to = y * r.width + x
+    if open[to] { to.to_u32() } else { NONE }
+}
+
+/// The nodes next to `node`: north, east, south, west, then the diagonals. `NONE` where there is none.
+priv fn neighbors(r: Rules, open: [bool], node: u64) -> [u32; 8] {
+    let to: [u32; 8] = [NONE; 8]
+    to[0] = neighbor(r, open, node, 0, -1)
+    to[1] = neighbor(r, open, node, 1, 0)
+    to[2] = neighbor(r, open, node, 0, 1)
+    to[3] = neighbor(r, open, node, -1, 0)
+    if r.diagonal == 2 { return to }
+    let north = to[0] != NONE
+    let east = to[1] != NONE
+    let south = to[2] != NONE
+    let west = to[3] != NONE
+    if allowed(r.diagonal, north, west) { to[4] = neighbor(r, open, node, -1, -1) }
+    if allowed(r.diagonal, north, east) { to[5] = neighbor(r, open, node, 1, -1) }
+    if allowed(r.diagonal, south, east) { to[6] = neighbor(r, open, node, 1, 1) }
+    if allowed(r.diagonal, south, west) { to[7] = neighbor(r, open, node, -1, 1) }
+    to
+}
+
+priv fn allowed(diagonal: u64, a: bool, b: bool) -> bool {
+    if diagonal == 1 { true } else if diagonal == 3 { a || b } else { a && b }
+}
+
+pub struct Found { pub path: Vec<u32>, pub runs: u64, pub stopped: bool }
+
+/// An empty path if there is none. `stopped` if it took more than `max_runs` steps.
+fn find(r: Rules, weights: [f64], open: [bool], start: u64, end: u64, max_runs: f64) -> Found {
+    let n = weights.len()
+    let g: Vec<f64> = Vec.filled<f64>(n, 0.0)
+    let h: Vec<f64> = Vec.filled<f64>(n, 0.0)
+    let f: Vec<f64> = Vec.filled<f64>(n, 0.0)
+    let seen: Vec<bool> = Vec.filled<bool>(n, false)
+    let closed: Vec<bool> = Vec.filled<bool>(n, false)
+    let parent: Vec<u32> = Vec.filled<u32>(n, NONE)
+    let heap: Vec<Open> = [Open { f: 0.0, order: 0, node: start.to_u32() }]
+    let order: u64 = 0
+    let runs: u64 = 0
+    seen[start] = true
+    while heap.len() > 0 {
+        runs += 1
+        if runs.to_f64() >= max_runs { return Found { path: [], runs, stopped: true } }
+        let item = pop(mut heap)
+        while item.f > f[item.node.to_u64()] && heap.len() > 0 { item = pop(mut heap) }
+        let node = item.node.to_u64()
+        if item.f > f[node] { break }
+        closed[node] = true
+        if node == end {
+            let path: Vec<u32> = [item.node]
+            let at = parent[node]
+            while at != NONE {
+                path.push(at)
+                at = parent[at.to_u64()]
+            }
+            path.reverse()
+            return Found { path: move path, runs, stopped: false }
+        }
+        let next = neighbors(r, open, node)
+        for k in 0..8u64 {
+            if next[k] == NONE { continue }
+            let to = next[k].to_u64()
+            if closed[to] { continue }
+            let straight = to % r.width == node % r.width || to / r.width == node / r.width
+            let cost = g[node] + (if straight { 1.0f64 } else { SQRT2 }) * weights[to]
+            if !seen[to] || cost < g[to] {
+                g[to] = cost
+                if h[to] == 0.0 { h[to] = estimate(r, to, end) }
+                f[to] = cost + h[to]
+                parent[to] = item.node
+                seen[to] = true
+                order += 1
+                push(mut heap, Open { f: f[to], order, node: next[k] })
+            }
+        }
+    }
+    Found { path: [], runs, stopped: false }
+}
+
+/// `out` gets the number of steps, then the nodes of the path. Returns how many numbers that is, or -3 if it was stopped.
+@export("pathfinding_find")
+pub fn export_find(
+    weights: [f64], open: [bool], width: u64, wrap_x: bool, wrap_y: bool, heuristic: u64, diagonal: u64, lightest: f64,
+    start: u64, end: u64, max_runs: f64, mut out: [u32],
+) -> i64 {
+    let r = Rules { width, height: weights.len() / width, wrap_x, wrap_y, heuristic, diagonal, lightest }
+    let found = find(r, weights, open, start, end, max_runs)
+    out[0] = found.runs.to_u32()
+    if found.stopped { return -3 }
+    if found.path.len() + 1 <= out.len() { for i in 0..found.path.len() { out[i + 1] = found.path[i] } }
+    (found.path.len() + 1).to_i64()
+}
+
+priv fn plain(width: u64, height: u64, diagonal: u64) -> Rules {
+    Rules {
+        width, height, wrap_x: false, wrap_y: false, heuristic: if diagonal == 2 { 1 } else { 4 }, diagonal,
+        lightest: 1.0,
+    }
+}
+
+test "around a wall" {
+    let weights: [f64; 9] = [1.0; 9]
+    let open: [bool; 9] = [true, true, true, true, false, true, true, true, true]
+    let r = plain(3, 3, 2)
+    let found = find(r, weights, open, 0, 8, std.f64.INFINITY)
+    let want: Vec<u32> = [0, 1, 2, 5, 8]
+    assert found.path == want
+}
+
+test "a heavy field is avoided" {
+    let weights: [f64; 6] = [1.0, 9.0, 1.0, 1.0, 1.0, 1.0]
+    let open: [bool; 6] = [true; 6]
+    let found = find(plain(3, 2, 2), weights, open, 0, 2, std.f64.INFINITY)
+    let want: Vec<u32> = [0, 3, 4, 5, 2]
+    assert found.path == want
+}
+
+test "across the border" {
+    let weights: [f64; 5] = [1.0; 5]
+    let open: [bool; 5] = [true, true, false, true, true]
+    let r = plain(5, 1, 2)
+    assert find(r, weights, open, 0, 4, std.f64.INFINITY).path.len() == 0
+    let found = find(Rules { wrap_x: true, ..r }, weights, open, 0, 4, std.f64.INFINITY)
+    assert found.path.len() == 2
+}
+
+test "stops after too many steps" {
+    let weights: [f64; 25] = [1.0; 25]
+    let open: [bool; 25] = [true; 25]
+    assert find(plain(5, 5, 1), weights, open, 0, 24, 3.0).stopped
+    assert find(plain(5, 5, 1), weights, open, 0, 24, 100.0).path.len() == 5
+}

@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.5055566,
+    "high": 2.165304184579385,
+    "low": 2.0340791237440916,
+    "original_ms": 3.1839335,
+    "speedup": 2.114788311512168,
+    "task": "Read 500 times in UTC"
+   },
+   {
+    "blood_ms": 2.612588,
+    "high": 2.0013462000687587,
+    "low": 1.7037974335363333,
+    "original_ms": 4.959965,
+    "speedup": 1.898487247128135,
+    "task": "Read 500 times with a fraction and an offset"
+   },
+   {
+    "blood_ms": 1.3596108,
+    "high": 1.8792852480672602,
+    "low": 1.674005642689791,
+    "original_ms": 2.4262065,
+    "speedup": 1.7844860455653928,
+    "task": "Read 500 dates"
+   },
+   {
+    "blood_ms": 0.76617475,
+    "high": 1.4197046251045276,
+    "low": 1.2585242746908,
+    "original_ms": 0.9974602222222223,
+    "speedup": 1.301870392129501,
+    "task": "Check 500 texts"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "2.1.0"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 2610,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 2610,
+  "failed": 0,
+  "refused": 0
+ }
+}

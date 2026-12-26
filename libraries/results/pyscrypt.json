@@ -1,0 +1,37 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.2791321785714286,
+    "high": 488.663287686758,
+    "low": 456.3284790346492,
+    "original_ms": 130.209317,
+    "speedup": 466.4790625946412,
+    "task": "One key with N=128, r=8"
+   },
+   {
+    "blood_ms": 0.005173533333333334,
+    "high": 66.22837730060853,
+    "low": 59.71834014016308,
+    "original_ms": 0.31599707692307694,
+    "speedup": 61.07954787632119,
+    "task": "Smallest settings, N=2, r=1"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.6.2"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 115,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 115,
+  "failed": 0,
+  "refused": 0
+ }
+}

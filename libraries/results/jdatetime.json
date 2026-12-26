@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.3378081666666668,
+    "high": 2.3440173432720575,
+    "low": 2.1742061027130943,
+    "original_ms": 3.0233513333333333,
+    "speedup": 2.259928896133464,
+    "task": "500 dates from Gregorian"
+   },
+   {
+    "blood_ms": 0.933126875,
+    "high": 1.184623492043583,
+    "low": 1.0952518560597986,
+    "original_ms": 1.0578142857142856,
+    "speedup": 1.1336232125071797,
+    "task": "500 dates to Gregorian"
+   },
+   {
+    "blood_ms": 1.2975175,
+    "high": 3.188443965272622,
+    "low": 2.7101708754981586,
+    "original_ms": 3.7304985,
+    "speedup": 2.875104574697451,
+    "task": "Write 500 dates as text"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "6.1.1"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 2478,
+  "failed": 0,
+  "refused": 1
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 2478,
+  "failed": 0,
+  "refused": 1
+ }
+}

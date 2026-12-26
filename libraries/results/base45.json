@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.002728573055028463,
+    "high": 33.39986717442971,
+    "low": 26.28303248432795,
+    "original_ms": 0.08869244186046511,
+    "speedup": 32.50506402861914,
+    "task": "Encode 500 bytes, one QR code"
+   },
+   {
+    "blood_ms": 0.0022764289053369695,
+    "high": 34.81629676482943,
+    "low": 33.29373842841621,
+    "original_ms": 0.07839948717948718,
+    "speedup": 34.43968181729007,
+    "task": "Decode 500 bytes"
+   },
+   {
+    "blood_ms": 0.0017170413060582218,
+    "high": 1.3525942813581953,
+    "low": 1.171658216935156,
+    "original_ms": 0.002173109228711547,
+    "speedup": 1.265612668165981,
+    "task": "Encode 11 bytes"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.4.5"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 435,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 435,
+  "failed": 0,
+  "refused": 0
+ }
+}

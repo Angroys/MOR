@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.18680018421052633,
+    "high": 9.977875491641992,
+    "low": 8.698091238353546,
+    "original_ms": 1.6878165,
+    "speedup": 9.035411325386104,
+    "task": "Crc16Modbus of 100 messages of 20 bytes"
+   },
+   {
+    "blood_ms": 0.021489562674094707,
+    "high": 503.8961105427384,
+    "low": 396.94328999747,
+    "original_ms": 10.048461,
+    "speedup": 467.5972774501011,
+    "task": "Crc32 of 10 KB"
+   },
+   {
+    "blood_ms": 0.26509563333333336,
+    "high": 7.101860475816487,
+    "low": 6.191376842921245,
+    "original_ms": 1.71347725,
+    "speedup": 6.46361929261,
+    "task": "Find which CRC fits a message of 16 bytes"
+   },
+   {
+    "blood_ms": 0.013412002012072434,
+    "high": 69.66163662178185,
+    "low": 67.18899370081034,
+    "original_ms": 0.92096525,
+    "speedup": 68.66724663260706,
+    "task": "Checksum32 of 10 KB"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.3.1"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 1351,
+  "failed": 0,
+  "refused": 1
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 1351,
+  "failed": 0,
+  "refused": 1
+ }
+}

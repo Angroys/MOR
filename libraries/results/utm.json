@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.3029611666666667,
+    "high": 18.773055375598478,
+    "low": 15.577559221148242,
+    "original_ms": 22.827968,
+    "speedup": 17.520067814760914,
+    "task": "500 places to UTM, one call each"
+   },
+   {
+    "blood_ms": 1.4779708333333332,
+    "high": 13.865287039636957,
+    "low": 12.528744507546119,
+    "original_ms": 19.87655,
+    "speedup": 13.448540087338216,
+    "task": "500 places from UTM, one call each"
+   },
+   {
+    "blood_ms": 8.868297,
+    "high": 3.610993110156299,
+    "low": 3.0077907978072007,
+    "original_ms": 28.433333,
+    "speedup": 3.2061773528784614,
+    "task": "100,000 places in one NumPy array"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.9.0"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 731,
+  "failed": 0,
+  "refused": 2
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 731,
+  "failed": 0,
+  "refused": 2
+ }
+}

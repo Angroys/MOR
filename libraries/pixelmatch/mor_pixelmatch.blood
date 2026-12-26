@@ -1,0 +1,158 @@
+/// Compares two images pixel by pixel, after the Python library pixelmatch by Whitespace,
+/// a port of Mapbox's pixelmatch.
+namespace mor_pixelmatch
+
+@derive(Copy) priv struct Rgb { r: f64, g: f64, b: f64 }
+
+priv fn blend(c: f64, a: f64) -> f64 { 255.0 + (c - 255.0) * a }
+
+@inline priv fn color(img: [u8], at: u64) -> Rgb {
+    let r = img[at].to_f64()
+    let g = img[at + 1].to_f64()
+    let b = img[at + 2].to_f64()
+    let a = img[at + 3]
+    if a == 255 { return Rgb { r, g, b } }
+    let k = a.to_f64() / 255.0
+    Rgb { r: blend(r, k), g: blend(g, k), b: blend(b, k) }
+}
+
+@inline priv fn luma(c: Rgb) -> f64 { c.r * 0.29889531 + c.g * 0.58662247 + c.b * 0.11448223 }
+
+@inline priv fn same(a: [u8], i: u64, b: [u8], j: u64) -> bool {
+    a[i] == b[j] && a[i + 1] == b[j + 1] && a[i + 2] == b[j + 2] && a[i + 3] == b[j + 3]
+}
+
+/// The squared YIQ distance between two pixels.
+fn color_delta(img1: [u8], img2: [u8], k: u64, m: u64) -> f64 {
+    if same(img1, k, img2, m) { return 0.0 }
+    let p = color(img1, k)
+    let q = color(img2, m)
+    let y = luma(p) - luma(q)
+    let i = (p.r * 0.59597799 - p.g * 0.27417610 - p.b * 0.32180189)
+        - (q.r * 0.59597799 - q.g * 0.27417610 - q.b * 0.32180189)
+    let v = (p.r * 0.21147017 - p.g * 0.52261711 + p.b * 0.31114694)
+        - (q.r * 0.21147017 - q.g * 0.52261711 + q.b * 0.31114694)
+    0.5053 * y * y + 0.299 * i * i + 0.1957 * v * v
+}
+
+@derive(Copy) priv struct Around { x0: u64, y0: u64, x2: u64, y2: u64, edge: u64 }
+
+priv fn around(x: u64, y: u64, width: u64, height: u64) -> Around {
+    let x0 = if x > 0 { x - 1 } else { 0 }
+    let y0 = if y > 0 { y - 1 } else { 0 }
+    let x2 = if x + 1 < width { x + 1 } else { width - 1 }
+    let y2 = if y + 1 < height { y + 1 } else { height - 1 }
+    let edge: u64 = if x == x0 || x == x2 || y == y0 || y == y2 { 1 } else { 0 }
+    Around { x0, y0, x2, y2, edge }
+}
+
+/// Whether three or more neighbours have the same colour.
+priv fn has_many_siblings(img: [u8], x1: u64, y1: u64, width: u64, height: u64) -> bool {
+    let n = around(x1, y1, width, height)
+    let pos = (y1 * width + x1) * 4
+    let zeroes = n.edge
+    for x in n.x0..=n.x2 {
+        for y in n.y0..=n.y2 {
+            if x == x1 && y == y1 { continue }
+            if same(img, pos, img, (y * width + x) * 4) { zeroes += 1 }
+            if zeroes > 2 { return true }
+        }
+    }
+    false
+}
+
+priv fn antialiased(img: [u8], x1: u64, y1: u64, width: u64, height: u64, img2: [u8]) -> bool {
+    let n = around(x1, y1, width, height)
+    let pos = (y1 * width + x1) * 4
+    let zeroes = n.edge
+    let low: f64 = 0.0
+    let high: f64 = 0.0
+    let low_x: u64 = 0
+    let low_y: u64 = 0
+    let high_x: u64 = 0
+    let high_y: u64 = 0
+    let center = luma(color(img, pos))
+    for x in n.x0..=n.x2 {
+        for y in n.y0..=n.y2 {
+            if x == x1 && y == y1 { continue }
+            let other = (y * width + x) * 4
+            let delta: f64 = if same(img, pos, img, other) { 0.0 } else { center - luma(color(img, other)) }
+            if delta == 0.0 {
+                zeroes += 1
+                if zeroes > 2 { return false }
+            } else if delta < low {
+                low = delta
+                low_x = x
+                low_y = y
+            } else if delta > high {
+                high = delta
+                high_x = x
+                high_y = y
+            }
+        }
+    }
+    if low == 0.0 || high == 0.0 { return false }
+    (has_many_siblings(img, low_x, low_y, width, height) && has_many_siblings(img2, low_x, low_y, width, height))
+        || (has_many_siblings(img, high_x, high_y, width, height)
+            && has_many_siblings(img2, high_x, high_y, width, height))
+}
+
+priv fn draw(mut out: [u8], pos: u64, rgb: u32) {
+    out[pos] = (rgb >> 16).to_u8()
+    out[pos + 1] = ((rgb >> 8) & 255).to_u8()
+    out[pos + 2] = (rgb & 255).to_u8()
+    out[pos + 3] = 255
+}
+
+/// `out` is empty or as long as the images. Colours are 0xRRGGBB. The images must have the right size.
+@export("pixelmatch_compare")
+pub fn compare(
+    img1: [u8], img2: [u8], width: u64, height: u64, mut out: [u8], threshold: f64, include_aa: bool, alpha: f64,
+    aa_color: u32, diff_color: u32, diff_mask: bool, fail_fast: bool,
+) -> u64 {
+    let drawing = out.len() > 0
+    let limit = 35215.0 * threshold * threshold
+    let diff: u64 = 0
+    for y in 0..height {
+        for x in 0..width {
+            let pos = (y * width + x) * 4
+            if color_delta(img1, img2, pos, pos) > limit {
+                if !include_aa && (antialiased(img1, x, y, width, height, img2)
+                    || antialiased(img2, x, y, width, height, img1)) {
+                    if drawing && !diff_mask { draw(mut out, pos, aa_color) }
+                } else {
+                    if drawing { draw(mut out, pos, diff_color) }
+                    if fail_fast { return 1 }
+                    diff += 1
+                }
+            } else if drawing && !diff_mask {
+                let c = Rgb { r: img1[pos].to_f64(), g: img1[pos + 1].to_f64(), b: img1[pos + 2].to_f64() }
+                let v = blend(luma(c), alpha * img1[pos + 3].to_f64() / 255.0).to_u32()
+                draw(mut out, pos, (v << 16) | (v << 8) | v)
+            }
+        }
+    }
+    diff
+}
+
+test "equal images have no difference, and the output is grey" {
+    let img: [u8; 8] = [0, 0, 0, 255, 255, 255, 255, 255]
+    let out: [u8; 8] = [0; 8]
+    assert compare(img, img, 2, 1, mut out, 0.1, false, 0.1, 0xffff00, 0xff0000, false, false) == 0
+    assert out == [229, 229, 229, 255, 255, 255, 255, 255]
+}
+
+test "a different pixel is counted and drawn" {
+    let a: [u8; 8] = [0, 0, 0, 255, 255, 255, 255, 255]
+    let b: [u8; 8] = [0, 0, 0, 255, 0, 0, 0, 255]
+    let out: [u8; 8] = [0; 8]
+    assert compare(a, b, 2, 1, mut out, 0.1, false, 0.1, 0xffff00, 0xff0102, true, false) == 1
+    assert out == [0, 0, 0, 0, 255, 1, 2, 255]
+}
+
+test "transparent pixels blend with white, so their colour does not matter" {
+    let a: [u8; 4] = [10, 20, 30, 0]
+    let b: [u8; 4] = [200, 100, 0, 0]
+    let none: [u8; 0] = []
+    assert compare(a, b, 1, 1, mut none, 0.0, true, 0.1, 0, 0, false, false) == 0
+}

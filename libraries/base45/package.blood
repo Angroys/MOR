@@ -1,0 +1,4 @@
+Package {
+    name: "mor_base45"
+    ffi: Ffi { symbols: ["base45_*"] }
+}

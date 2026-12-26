@@ -1,0 +1,4 @@
+Package {
+    name: "mor_pyscrypt"
+    ffi: Ffi { symbols: ["pyscrypt_*"] }
+}

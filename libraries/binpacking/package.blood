@@ -1,0 +1,4 @@
+Package {
+    name: "mor_binpacking"
+    ffi: Ffi { symbols: ["binpacking_*"] }
+}

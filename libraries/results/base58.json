@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.071216857142857,
+    "high": 3.816014157775422,
+    "low": 3.135549704825999,
+    "original_ms": 3.8146115,
+    "speedup": 3.561007721792493,
+    "task": "Encode 500 keys of 32 bytes"
+   },
+   {
+    "blood_ms": 1.2806167142857143,
+    "high": 2.168191068016018,
+    "low": 1.9163532481057954,
+    "original_ms": 2.5682013333333336,
+    "speedup": 2.005441054051673,
+    "task": "Decode 500 keys of 32 bytes"
+   },
+   {
+    "blood_ms": 3.2209425,
+    "high": 3.9063227799189497,
+    "low": 3.801150631963103,
+    "original_ms": 12.380186,
+    "speedup": 3.843653216411035,
+    "task": "Encode 4 KB at once"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "2.2.0"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 317,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 317,
+  "failed": 0,
+  "refused": 0
+ }
+}

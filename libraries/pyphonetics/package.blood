@@ -1,0 +1,4 @@
+Package {
+    name: "mor_pyphonetics"
+    ffi: Ffi { symbols: ["pyphonetics_*"] }
+}

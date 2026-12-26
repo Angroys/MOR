@@ -1,0 +1,461 @@
+/// Expands URI templates (RFC 6570), after the Python library uritemplate.
+/// The variables cross as a dictionary in Python's marshal format, version 2.
+namespace mor_uritemplate
+
+enum Bad { Invalid, Unsupported }
+
+/// A variable of an expression, such as `name:3*=default`. `cut` counts characters, from the end if it is negative.
+struct Spec { name: Vec<u8>, explode: bool, cut: i64, default: Option<Vec<u8>> }
+
+struct Expression { op: u8, specs: Vec<Spec> }
+
+priv const RESERVED: [u8; 18] = b":/?#[]@!$&'()*+,;="
+
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn alnum(c: u8) -> bool { digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+priv fn hex(c: u8) -> bool { digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
+
+/// `int(text)` in Python.
+priv fn integer(text: [u8]) -> i64 fails { Bad } {
+    if !text.is_ascii() { fail .Unsupported }
+    let a: u64 = 0
+    let b = text.len()
+    while a < b && (text[a] <= ' ' && (text[a] >= 28 || (text[a] >= 9 && text[a] <= 13))) { a += 1 }
+    while b > a && (text[b - 1] <= ' ' && (text[b - 1] >= 28 || (text[b - 1] >= 9 && text[b - 1] <= 13))) { b -= 1 }
+    let minus = a < b && text[a] == '-'
+    if minus || (a < b && text[a] == '+') { a += 1 }
+    if a == b { fail .Invalid }
+    let x: i64 = 0
+    for i in a..b {
+        if text[i] == '_' && i > a && text[i - 1] != '_' && i + 1 < b { continue }
+        if !digit(text[i]) { fail .Invalid }
+        if x > 1000000000000 { fail .Unsupported }
+        x = x * 10 + (text[i] - '0').to_i64()
+    }
+    if minus { -x } else { x }
+}
+
+fn parse_expression(t: [u8]) -> Expression fails { Bad } {
+    let op: u8 = 0
+    let from: u64 = 0
+    for c in b"+#./;?&!|@=," {
+        if t[0] == c {
+            op = c
+            from = 1
+        }
+    }
+    let specs: Vec<Spec> = []
+    while true {
+        let end = std.bytes.find_byte(t, from, t.len(), ',')
+        let eq = std.bytes.find_byte(t, from, end, '=')
+        let spec = Spec { name: [], explode: eq > from && t[eq - 1] == '*', cut: 0, default: .None }
+        let to = eq
+        while to > from && t[to - 1] == '*' { to -= 1 }
+        let colon = std.bytes.find_byte(t, from, to, ':')
+        spec.name.push_bytes(t[from..colon])
+        if colon < to { spec.cut = integer(t[colon + 1..to])? }
+        if eq + 1 < end { spec.default = .Some(t[eq + 1..end].to_vec()) }
+        specs.push(spec)
+        if end >= t.len() { break }
+        from = end + 1
+    }
+    Expression { op, specs }
+}
+
+/// Where the next expression starts and ends, with its braces.
+priv fn next_expression(uri: [u8], from: u64) -> Option<(u64, u64)> {
+    let start = from
+    while true {
+        start = std.bytes.find_byte(uri, start, uri.len(), '{')
+        if start >= uri.len() { return .None }
+        let end = std.bytes.find_byte(uri, start, uri.len(), '}')
+        if end >= uri.len() { return .None }
+        if end > start + 1 { return .Some((start, end + 1)) }
+        start += 1
+    }
+    .None
+}
+
+// Values
+
+/// The text of a float as Python writes it.
+priv fn put_float(mut o: Vec<u8>, x: f64) {
+    if x.is_nan() {
+        o.push_bytes(b"nan")
+        return
+    }
+    if x < 0.0 { o.push('-') }
+    if x.is_infinite() {
+        o.push_bytes(b"inf")
+        return
+    }
+    let s: str = ""
+    s.push_f64_shortest(x)
+    // Python writes 1e+16 and 1e-05 where Blood writes 1e16 and 1e-5.
+    let i: u64 = if s.starts_with("-") && x < 0.0 { 1 } else { 0 }
+    while i < s.len() {
+        let c = s.byte(i)
+        i += 1
+        o.push(c)
+        if c == 'e' {
+            if s.byte(i) == '-' {
+                o.push('-')
+                i += 1
+            } else { o.push('+') }
+            if s.len() - i == 1 { o.push('0') }
+        }
+    }
+}
+
+priv fn length_at(t: [u8], at: u64) -> u64 { std.bytes.load_u32_le(t, at + 1).to_u64() }
+
+/// Where the value at `at` ends.
+priv fn skip(t: [u8], at: u64) -> u64 fails { Bad } {
+    let kind = t[at]
+    if kind == 'N' || kind == 'T' || kind == 'F' { return at + 1 }
+    if kind == 'i' { return at + 5 }
+    if kind == 'g' { return at + 9 }
+    if kind == 'u' { return at + 5 + length_at(t, at) }
+    if kind == 'l' {
+        let n = std.bytes.load_i32_le(t, at + 1)
+        return at + 5 + (if n < 0 { -n } else { n }).to_u64() * 2
+    }
+    if kind == '[' || kind == '(' {
+        let next = at + 5
+        for _ in 0..length_at(t, at) { next = skip(t, next)? }
+        return next
+    }
+    if kind == '{' {
+        let next = at + 1
+        while t[next] != '0' { next = skip(t, skip(t, next)?)? }
+        return next + 1
+    }
+    fail .Unsupported
+}
+
+/// `str(value)` for the value at `at`.
+priv fn put_scalar(t: [u8], at: u64, mut o: Vec<u8>) fails { Bad } {
+    let kind = t[at]
+    if kind == 'u' {
+        let text = t[at + 5..at + 5 + length_at(t, at)]
+        // Halves of surrogate pairs, which the original cannot encode either.
+        for i in 1..text.len() { if text[i] >= 0xa0 && text[i - 1] == 0xed { fail .Unsupported } }
+        o.push_bytes(text)
+    } else if kind == 'N' { o.push_bytes(b"None") }
+    else if kind == 'T' { o.push_bytes(b"True") }
+    else if kind == 'F' { o.push_bytes(b"False") }
+    else if kind == 'i' { o.push_i64(std.bytes.load_i32_le(t, at + 1).to_i64()) }
+    else if kind == 'g' { put_float(mut o, std.f64.from_bits(std.bytes.load_u64_le(t, at + 1))) }
+    else if kind == 'l' {
+        // Groups of 15 bits, the lowest first.
+        let n = std.bytes.load_i32_le(t, at + 1)
+        let count = (if n < 0 { -n } else { n }).to_u64()
+        if count > 4 { fail .Unsupported }
+        let x: u64 = 0
+        for i in 0..count { x |= std.bytes.load_u16_le(t, at + 5 + i * 2).to_u64() << (15 * i) }
+        if n < 0 { o.push('-') }
+        o.push_u64(x)
+    } else { fail .Unsupported }
+}
+
+/// Percent-encodes everything except letters, digits, `_.-~` and, with `reserved`, the reserved characters.
+priv fn put_quoted(mut o: Vec<u8>, s: [u8], reserved: bool) {
+    let digits: [u8; 16] = b"0123456789ABCDEF"
+    for c in s {
+        if alnum(c) || c == '_' || c == '.' || c == '-' || c == '~' || (reserved && std.bytes.find_byte_opt(RESERVED, c).is_some()) { o.push(c) } else {
+            o.push('%')
+            o.push(digits[(c >> 4).to_u64()])
+            o.push(digits[(c & 15).to_u64()])
+        }
+    }
+}
+
+/// The quoting of an operator. `+` and `#` keep text that has a percent escape as it is.
+priv fn put_value(mut o: Vec<u8>, s: [u8], op: u8) {
+    let reserved = op == '+' || op == '#'
+    if reserved {
+        for i in 0..s.len() {
+            if s[i] == '%' && i + 2 < s.len() && hex(s[i + 1]) && hex(s[i + 2]) {
+                o.push_bytes(s)
+                return
+            }
+        }
+    }
+    put_quoted(mut o, s, reserved)
+}
+
+/// The part of the text that a prefix such as `:3` keeps.
+priv fn cut_text(s: [u8], cut: i64) -> [u8] {
+    if cut == 0 { return s }
+    let keep = cut
+    if cut < 0 {
+        for c in s { if c < 0x80 || c >= 0xc0 { keep += 1 } }
+        if keep <= 0 { return s[0..0] }
+    }
+    let i: u64 = 0
+    while i < s.len() {
+        if s[i] < 0x80 || s[i] >= 0xc0 {
+            if keep == 0 { break }
+            keep -= 1
+        }
+        i += 1
+    }
+    s[0..i]
+}
+
+/// The places of a dictionary's keys and values, sorted by key, or of a list of pairs, as they come.
+priv fn pairs_at(t: [u8], at: u64) -> Vec<(u64, u64)> fails { Bad } {
+    let pairs: Vec<(u64, u64)> = []
+    if t[at] == '{' {
+        let next = at + 1
+        while t[next] != '0' {
+            if t[next] != 'u' { fail .Unsupported }
+            let value = skip(t, next)?
+            pairs.push((next, value))
+            next = skip(t, value)?
+        }
+        pairs.sort_by { a, b => t[a.0 + 5..a.1].cmp(t[b.0 + 5..b.1]) }
+        return pairs
+    }
+    let next = at + 5
+    for _ in 0..length_at(t, at) {
+        let value = skip(t, next + 5)?
+        pairs.push((next + 5, value))
+        next = skip(t, value)?
+    }
+    pairs
+}
+
+/// Whether the value is a list, not empty, that has only pairs.
+priv fn is_pairs(t: [u8], at: u64) -> bool fails { Bad } {
+    let n = length_at(t, at)
+    let next = at + 5
+    for _ in 0..n {
+        if t[next] != '(' || length_at(t, next) != 2 { return false }
+        next = skip(t, next)?
+    }
+    n > 0
+}
+
+/// Appends the expansion of one variable. Returns false if it has none.
+priv fn expand_one(mut o: Vec<u8>, op: u8, s: Spec, t: [u8], at: u64) -> bool fails { Bad } {
+    let kind = t[at]
+    if kind == 'N' { return false }
+    let query = op == '?' || op == '&'
+    let path = op == '/' || op == '.'
+    let semi = op == ';'
+    let word: Vec<u8> = []
+    if kind == '{' || ((kind == '[' || kind == '(') && is_pairs(t, at)?) {
+        let pairs = pairs_at(t, at)?
+        if pairs.len() == 0 && (query || path) { return false }
+        let separator: u8 = if s.explode && (query || path || semi) { if query { '&' } else { op } } else { ',' }
+        let named = !s.explode && (query || semi)
+        if named {
+            o.push_bytes(s.name)
+            o.push('=')
+        }
+        let from = o.len()
+        let first = true
+        for p in pairs {
+            if t[p.1] == 'N' && (path || semi) { continue }
+            if !first { o.push(separator) }
+            first = false
+            word.clear()
+            put_scalar(t, p.0, mut word)?
+            put_value(mut o, word, op)
+            o.push(if s.explode { '=' } else { ',' })
+            word.clear()
+            put_scalar(t, p.1, mut word)?
+            put_value(mut o, word, op)
+        }
+        return !(path && o.len() == from)
+    }
+    if kind == '[' || kind == '(' {
+        let n = length_at(t, at)
+        if n == 0 && (query || path) { return false }
+        let separator: u8 = if s.explode && (query || path || semi) { if query { '&' } else { op } } else { ',' }
+        if !s.explode && (query || semi) {
+            o.push_bytes(s.name)
+            o.push('=')
+        }
+        let first = true
+        let next = at + 5
+        for _ in 0..n {
+            let here = next
+            next = skip(t, here)?
+            if t[here] == 'N' && (path || (semi && s.explode)) { continue }
+            if !first { o.push(separator) }
+            first = false
+            if s.explode && (query || semi) {
+                o.push_bytes(s.name)
+                o.push('=')
+            }
+            word.clear()
+            put_scalar(t, here, mut word)?
+            put_value(mut o, word, op)
+        }
+        return !(first && (path || (semi && s.explode)))
+    }
+    put_scalar(t, at, mut word)?
+    // Zero and False count as nothing for a query, before the text is cut.
+    let nothing = kind == 'F' || (kind == 'i' && word == b"0") || (kind == 'g' && (word == b"0.0" || word == b"-0.0"))
+    if s.cut != 0 && kind != 'u' && !(query && nothing) { fail .Invalid }
+    put_text(mut o, op, s, word, nothing)
+    true
+}
+
+priv fn put_text(mut o: Vec<u8>, op: u8, s: Spec, text: [u8], nothing: bool) {
+    let query = op == '?' || op == '&'
+    let part = cut_text(text, s.cut)
+    if query || op == ';' {
+        o.push_bytes(s.name)
+        if query && (nothing || text.len() == 0) { o.push('=') }
+        if nothing || (if query { text.len() == 0 } else { part.len() == 0 }) { return }
+        o.push('=')
+    }
+    put_value(mut o, part, op)
+}
+
+/// Whether the original takes the default for this value, which it does for zero and for empty lists too.
+priv fn is_false(t: [u8], at: u64) -> bool {
+    let kind = t[at]
+    kind == 'N' || kind == 'F' || (kind == 'i' && std.bytes.load_u32_le(t, at + 1) == 0)
+        || (kind == 'g' && std.f64.from_bits(std.bytes.load_u64_le(t, at + 1)) == 0.0)
+        || ((kind == '[' || kind == '(') && length_at(t, at) == 0) || (kind == '{' && t[at + 1] == '0')
+}
+
+/// Expands every expression of `uri`. With `partial`, an expression without a value stays as it is.
+fn expand(uri: [u8], vars: [u8], partial: bool) -> Vec<u8> fails { Bad } {
+    let o: Vec<u8> = Vec.with_capacity<u8>(uri.len() + vars.len())
+    let from: u64 = 0
+    // The names of the variables, and where the names and values are.
+    let known: Vec<(u64, u64)> = []
+    let at: u64 = 1
+    while vars[at] != '0' {
+        let value = skip(vars, at)?
+        if vars[at] == 'u' { known.push((at, value)) } else { fail .Unsupported }
+        at = skip(vars, value)?
+    }
+    while next_expression(uri, from) is .Some(place) {
+        o.push_bytes(uri[from..place.0])
+        from = place.1
+        let e = parse_expression(uri[place.0 + 1..place.1 - 1])?
+        let start = o.len()
+        let first = true
+        for i in 0..e.specs.len() {
+            let value: u64 = 0
+            for k in known { if vars[k.0 + 5..k.1] == e.specs[i].name { value = k.1 } }
+            let before = o.len()
+            if first { if e.op != 0 && e.op != '+' { o.push(e.op) } }
+            else { o.push(if e.op == '.' || e.op == '/' || e.op == ';' { e.op } else if e.op == '?' || e.op == '&' { '&' } else { ',' }) }
+            let done = false
+            if value == 0 || is_false(vars, value) {
+                // The last default of that name in the expression counts.
+                let j = e.specs.len()
+                while j > 0 && !(e.specs[j - 1].name == e.specs[i].name && e.specs[j - 1].default.is_some()) { j -= 1 }
+                if j > 0 && e.specs[j - 1].default is .Some(text) {
+                    put_text(mut o, e.op, e.specs[i], text, false)
+                    done = true
+                }
+            }
+            if !done && value > 0 { done = expand_one(mut o, e.op, e.specs[i], vars, value)? }
+            if done { first = false } else { o.truncate(before) }
+        }
+        if partial && o.len() == start { o.push_bytes(uri[place.0..place.1]) }
+    }
+    o.push_bytes(uri[from..])
+    o
+}
+
+/// The names of the variables, each once, as a list in the marshal format.
+fn variables(uri: [u8]) -> Vec<u8> fails { Bad } {
+    let names: Vec<Vec<u8>> = []
+    let from: u64 = 0
+    while next_expression(uri, from) is .Some(place) {
+        from = place.1
+        for s in parse_expression(uri[place.0 + 1..place.1 - 1])?.specs { if !names.contains(s.name) { names.push(s.name.clone()) } }
+    }
+    let o: Vec<u8> = b"["
+    o.push_u32_le(names.len().to_u32())
+    for n in names {
+        o.push('u')
+        o.push_u32_le(n.len().to_u32())
+        o.push_bytes(n)
+    }
+    o
+}
+
+priv fn copy_out(v: [u8], mut out: [u8]) -> i64 {
+    if v.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, v) }
+    v.len().to_i64()
+}
+
+@export("uritemplate_expand")
+pub fn export_expand(uri: [u8], vars: [u8], partial: bool, mut out: [u8]) -> i64 {
+    let v = try { expand(uri, vars, partial)? } catch { Bad.Invalid => return -1, Bad.Unsupported => return -2 }
+    copy_out(v, mut out)
+}
+
+@export("uritemplate_variables")
+pub fn export_variables(uri: [u8], mut out: [u8]) -> i64 {
+    let v = try { variables(uri)? } catch { Bad.Invalid => return -1, Bad.Unsupported => return -2 }
+    copy_out(v, mut out)
+}
+
+/// The variables of the examples in RFC 6570, section 3.2.
+priv fn rfc(uri: [u8]) -> Vec<u8> {
+    let vars: Vec<u8> = b"{"
+    for p in [("count", "one,two,three"), ("dom", "example,com"), ("list", "red,green,blue"), ("keys", "{")] {
+        vars.push('u')
+        vars.push_u32_le(p.0.len().to_u32())
+        vars.push_str(p.0)
+        if p.1 == "{" {
+            vars.push_bytes(b"{u\x04\0\0\0semiu\x01\0\0\0;u\x03\0\0\0dotu\x01\0\0\0.u\x05\0\0\0commau\x01\0\0\0,0")
+            continue
+        }
+        let parts = p.1.split(",")
+        vars.push('[')
+        vars.push_u32_le(parts.len().to_u32())
+        for x in parts {
+            vars.push('u')
+            vars.push_u32_le(x.len().to_u32())
+            vars.push_str(x)
+        }
+    }
+    for p in [("var", "value"), ("hello", "Hello World!"), ("half", "50%"), ("path", "/foo/bar"), ("x", "1024"), ("y", "768"), ("empty", "")] {
+        for w in [p.0, p.1] {
+            vars.push('u')
+            vars.push_u32_le(w.len().to_u32())
+            vars.push_str(w)
+        }
+    }
+    vars.push('0')
+    expand(uri, vars, false) catch { Bad.Invalid => b"invalid", Bad.Unsupported => b"unsupported" }
+}
+
+test "simple and reserved expansion of RFC 6570" {
+    assert rfc(b"{hello}") == b"Hello%20World%21"
+    assert rfc(b"{half}O{empty}X{undef}Y") == b"50%25OXY"
+    assert rfc(b"{x,hello,y}") == b"1024,Hello%20World%21,768"
+    assert rfc(b"{var:3}{var:30}") == b"valvalue"
+    assert rfc(b"{keys*}") == b"comma=%2C,dot=.,semi=%3B"
+    assert rfc(b"{+hello} {+path:6}/here") == b"Hello%20World! /foo/b/here"
+    assert rfc(b"{#path,x}/here") == b"#/foo/bar,1024/here"
+}
+
+test "labels, paths and parameters of RFC 6570" {
+    assert rfc(b"www{.dom*}") == b"www.example.com"
+    assert rfc(b"X{.list}X{.list*}") == b"X.red,green,blueX.red.green.blue"
+    assert rfc(b"{/var,x}/here") == b"/value/1024/here"
+    assert rfc(b"{/var:1,var}{/list*,path:4}") == b"/v/value/red/green/blue/%2Ffoo"
+    assert rfc(b"{;x,y,empty}{;list}{;list*}") == b";x=1024;y=768;empty;list=red,green,blue;list=red;list=green;list=blue"
+}
+
+test "queries of RFC 6570" {
+    assert rfc(b"{?x,y,empty}{?x,y,undef}") == b"?x=1024&y=768&empty=?x=1024&y=768"
+    assert rfc(b"?fixed=yes{&x}{&keys}") == b"?fixed=yes&x=1024&keys=comma,%2C,dot,.,semi,%3B"
+    assert rfc(b"{?undef=7,list*}") == b"?undef=7&list=red&list=green&list=blue"
+    assert rfc(b"{var:x}") == b"invalid"
+}
