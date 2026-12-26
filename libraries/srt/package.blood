@@ -1,4 +1,0 @@
-Package {
-    name: "mor_srt"
-    ffi: Ffi { symbols: ["srt_*"] }
-}

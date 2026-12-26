@@ -1,4 +1,0 @@
-Package {
-    name: "mor_humanfriendly"
-    ffi: Ffi { symbols: ["humanfriendly_*"] }
-}

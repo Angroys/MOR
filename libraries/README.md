@@ -2,7 +2,7 @@
 
 Popular Python libraries, rebuilt in [Blood](https://github.com/anomalyco/blood) so that they do the same with less time or
 memory. 11 are complete enough to install. 129 smaller ports cover part
-of their originals and can be built from this folder. 24 more are prototypes that are being completed.
+of their originals, each in its own repository. 24 more are prototypes that are being completed.
 
 [Back to Mac on Blood](../README.md) · [Ready to install](#ready-to-install) · [Ports with code](#ports-with-code) · [Prototypes](#prototypes) · [Ask for a library](../../../issues/new/choose)
 
@@ -36,11 +36,11 @@ and says what is missing or different.
 
 ## Ports with code
 
-These smaller libraries have their Blood code, tests and benchmarks in this folder. You build them yourself. Each one
-covers part of its original, and its page lists the limits. Where a port does not cover an input, it stops with an error
+These smaller libraries each have a repository with their Blood code, tests and benchmarks. You build them yourself. Each one
+covers part of its original, and its README lists the limits. Where a port does not cover an input, it stops with an error
 and does not guess.
 
-<!-- ports:start, written by run.py report -->
+<!-- ports:start -->
 
 | Topic | Ports | Faster in the main task | Same or slower |
 | --- | ---: | ---: | --- |
@@ -60,15 +60,17 @@ and does not guess.
 
 ### Use a port
 
-You need Blood 0.0.23, Clang 16 or later and Python 3.11 or later. From the main folder of this repository:
+You need Blood 0.0.23, Clang 16 or later and Python 3.11 or later.
 
 ```sh
-python3 libraries/run.py build base58
+git clone https://github.com/Angroys/base58-blood.git
+cd base58-blood
+python3 run.py build
 ```
 
+Then, from Python in that folder:
+
 ```python
-import sys
-sys.path.insert(0, "libraries")
 import mor_ffi
 base58 = mor_ffi.load("base58")
 base58.b58encode(b"hello world")   # b'StV1DL6CwTryKyV'
@@ -80,18 +82,19 @@ pyquaternion, runstats, similaritymeasures and transforms3d. The ports are not o
 
 ### Test and measure them yourself
 
+In the folder of a port:
+
 ```sh
-python3 -m venv target/venv && . target/venv/bin/activate
-pip install -r libraries/requirements.txt   # the originals
-python3 libraries/run.py all                # build, test, measure and write the pages
-python3 libraries/run.py test toml chess    # or only some
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt   # the original
+python3 run.py all                # build, test and measure
 ```
 
 ### How the ports were measured
 
 - The speed was measured on Linux x86-64 only. The tests also ran on a Mac with an M4 and macOS 27: all 129 ports build
   there, and 128 give the results of the original. The original of `noise` rounds differently on Apple silicon, which
-  [its page](noise/README.md) explains.
+  [its README](../../../../noise-blood) explains.
 - Both versions ran in the same Python process, in turns, with the same input. Their results were compared first.
 - The tables show the median processor time of 11 rounds, because the computer was busy with other work. The Blood time
   includes the call from Python. Treat a difference under 10% as a tie.
@@ -101,11 +104,11 @@ python3 libraries/run.py test toml chess    # or only some
 - Ports that turned out slower stay in the list, so that nobody has to find out again. A very short call often loses,
   because the step from Python to Blood takes 1 to 3 microseconds.
 
-### What is in each folder
+### What is in each repository
 
 `port.py` is the Python side, the `.blood` file has the port and its tests, `suite.py` compares it with the original and
-times both, and `LICENSE.original` has the original's license. [`run.py`](run.py) runs all of them, and
-[`results/`](results) keeps the numbers.
+times both, and `LICENSE` has the original's license. `run.py` builds, tests and measures the port, and `results.json`
+keeps the numbers.
 
 ## Prototypes
 

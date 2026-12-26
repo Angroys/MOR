@@ -1,4 +1,0 @@
-Package {
-    name: "mor_qrcode"
-    ffi: Ffi { symbols: ["qrcode_*"] }
-}

@@ -1,4 +1,0 @@
-Package {
-    name: "mor_wcwidth"
-    ffi: Ffi { symbols: ["wcwidth_*"] }
-}

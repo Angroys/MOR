@@ -1,4 +1,0 @@
-Package {
-    name: "mor_varint"
-    ffi: Ffi { symbols: ["varint_*"] }
-}

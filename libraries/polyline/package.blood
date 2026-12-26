@@ -1,4 +1,0 @@
-Package {
-    name: "mor_polyline"
-    ffi: Ffi { symbols: ["polyline_*"] }
-}

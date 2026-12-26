@@ -1,4 +1,0 @@
-Package {
-    name: "mor_xmltodict"
-    ffi: Ffi { symbols: ["xmltodict_*"] }
-}

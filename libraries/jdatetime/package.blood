@@ -1,4 +1,0 @@
-Package {
-    name: "mor_jdatetime"
-    ffi: Ffi { symbols: ["jdatetime_*"] }
-}

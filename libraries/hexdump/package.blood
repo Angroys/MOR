@@ -1,4 +1,0 @@
-Package {
-    name: "mor_hexdump"
-    ffi: Ffi { symbols: ["hexdump_*"] }
-}

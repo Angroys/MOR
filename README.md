@@ -70,7 +70,7 @@ One app did not make it. FullscreenKeeper was dropped, because the
 
 ## How the repositories fit together
 
-Each app is a separate program in its own repository, so you can take one without the rest. This repository connects them:
+Each app and each library port is in its own repository, so you can take one without the rest. This repository connects them:
 
 - one folder per topic, with a README that lists everything in it: [`apps/`](apps/README.md) and
   [`libraries/`](libraries/README.md)

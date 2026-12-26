@@ -1,4 +1,0 @@
-Package {
-    name: "mor_pymannkendall"
-    ffi: Ffi { symbols: ["mktest_*"] }
-}

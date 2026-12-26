@@ -1,4 +1,0 @@
-Package {
-    name: "mor_swalign"
-    ffi: Ffi { symbols: ["swalign_*"] }
-}

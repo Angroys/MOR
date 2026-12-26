@@ -1,4 +1,0 @@
-Package {
-    name: "mor_pypng"
-    ffi: Ffi { symbols: ["pypng_*"] }
-}

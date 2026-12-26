@@ -1,4 +1,0 @@
-Package {
-    name: "mor_treys"
-    ffi: Ffi { symbols: ["treys_*"] }
-}

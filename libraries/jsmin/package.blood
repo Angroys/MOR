@@ -1,4 +1,0 @@
-Package {
-    name: "mor_jsmin"
-    ffi: Ffi { symbols: ["jsmin_*"] }
-}

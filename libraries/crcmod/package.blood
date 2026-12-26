@@ -1,4 +1,0 @@
-Package {
-    name: "mor_crcmod"
-    ffi: Ffi { symbols: ["crcmod_*"] }
-}

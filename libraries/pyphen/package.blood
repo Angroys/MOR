@@ -1,4 +1,0 @@
-Package {
-    name: "mor_pyphen"
-    ffi: Ffi { symbols: ["pyphen_*"] }
-}

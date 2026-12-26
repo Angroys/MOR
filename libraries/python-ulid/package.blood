@@ -1,4 +1,0 @@
-Package {
-    name: "mor_python_ulid"
-    ffi: Ffi { symbols: ["ulid_*"] }
-}

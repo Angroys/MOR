@@ -1,4 +1,0 @@
-Package {
-    name: "mor_hilbertcurve"
-    ffi: Ffi { symbols: ["hilbertcurve_*"] }
-}

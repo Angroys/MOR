@@ -1,4 +1,0 @@
-Package {
-    name: "mor_rectpack"
-    ffi: Ffi { symbols: ["rectpack_*"] }
-}

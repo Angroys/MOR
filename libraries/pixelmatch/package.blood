@@ -1,4 +1,0 @@
-Package {
-    name: "mor_pixelmatch"
-    ffi: Ffi { symbols: ["pixelmatch_*"] }
-}

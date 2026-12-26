@@ -1,4 +1,0 @@
-Package {
-    name: "mor_textdistance"
-    ffi: Ffi { symbols: ["textdistance_*"] }
-}
