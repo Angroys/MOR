@@ -17,6 +17,7 @@ have to learn anything new. Every tool is measured next to its original, and an 
 | --- | --- | --- |
 | [Apps](apps/README.md) | Command line tools and Mac apps | 25 added, most of them not full copies yet |
 | [Libraries](libraries/README.md) | Python libraries | 11 ready to install, 24 prototypes |
+| [Already built in Blood](found/README.md) | Tools by other people, not tested by us | 77 found |
 
 [Why](#why-mac-on-blood-exists) · [How it works](#how-a-tool-gets-rebuilt) · [Quick start](#quick-start) · [Contribute](#contribute) · [Questions](#questions) · [Results](#results)
 
