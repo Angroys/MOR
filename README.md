@@ -1,6 +1,6 @@
-# Mac on Blood
+# Mac on Blood: open source tools and Python libraries rebuilt in Blood
 
-Popular open source tools, rebuilt in Blood.
+Popular open source command line tools, Mac apps and Python libraries, rebuilt in Blood. [Website with the full list](https://angroys.github.io/mac-on-blood/).
 
 Many tools we use every day are small programs with a big engine behind them. Sending one web request with HTTPie starts
 Python and takes about 50 MB of memory, although the work itself needs very little. Mac on Blood takes tools like that
