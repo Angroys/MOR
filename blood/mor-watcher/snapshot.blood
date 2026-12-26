@@ -1,0 +1,218 @@
+/// Turns the process list into bridge events.
+namespace watcher.snapshot
+
+pub const VERSION: str = "2.0.0"
+/// CPU share, in hundredths of a percent of one core, above which a session counts as working.
+const ACTIVE_SHARE: u64 = 50
+/// A session stays "working" this long after its last activity.
+const ACTIVE_GRACE_MS: u64 = 20_000
+
+@std.Json(rename_all: "camelCase") @derive(std.Json)
+pub struct Event {
+    source: str
+    watcher_version: str
+    @std.Json(omit_empty) provider: Option<str>
+    @std.Json(omit_empty) model: Option<str>
+    person: str
+    agent: str
+    project: Option<str>
+    tag: str
+    task: str
+    status: str
+    subagents: u64
+    progress: u64
+    location: str
+}
+
+struct Session {
+    pid: i32
+    info: watcher.identify.Agent
+    facts: watcher.procs.Facts
+    cwd: str
+    active: bool
+}
+
+@derive(Copy)
+struct Seen { pid: i32, started_us: u64, cpu_ns: u64, at_ns: u64, last_active_ms: u64 }
+
+pub struct Watcher {
+    pub config: watcher.config.Config
+    pub source: str
+    pub location: str
+    pub home: str
+    scratch: watcher.procs.Scratch
+    seen: Vec<Seen>
+}
+
+pub fn Watcher.new(move config: watcher.config.Config, source: str, location: str, home: str) -> Watcher needs { watcher.procs.Mac } {
+    Watcher {
+        config, source: source.clone(), location: location.clone(), home: home.clone()
+        scratch: watcher.procs.Scratch.new(), seen: []
+    }
+}
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+/// CPU use, in hundredths of a percent, over `wall_ns`.
+fn share(used_ns: u64, wall_ns: u64) -> u64 { if wall_ns < 10_000 { 0 } else { used_ns / (wall_ns / 10_000) } }
+
+fn sessions(mut w: Watcher, now_ms: u64) -> Vec<Session> needs { watcher.procs.Mac, std.sys.Clock } {
+    let found: Vec<Session> = []
+    let seen: Vec<Seen> = []
+    let n = w.scratch.scan()
+    for i in 0..n {
+        let pid = w.scratch.pid(i)
+        if pid <= 0 { continue }
+        let .Some(command) = w.scratch.command(pid) else { continue }
+        let .Some(info) = watcher.identify.identify(command) else { continue }
+        let .Some(facts) = w.scratch.facts(pid) else { continue }
+        let at_ns = std.sys.Clock.now()
+        // A process not seen before is measured since it started.
+        let used = facts.cpu_ns
+        let wall = less(now_ms * 1000, facts.started_us) * 1000
+        let last_active_ms: u64 = 0
+        for old in w.seen {
+            if old.pid == pid && old.started_us == facts.started_us {
+                used = less(facts.cpu_ns, old.cpu_ns)
+                wall = less(at_ns, old.at_ns)
+                last_active_ms = old.last_active_ms
+            }
+        }
+        if info.remote || share(used, wall) > ACTIVE_SHARE { last_active_ms = now_ms }
+        let active = last_active_ms > 0 && less(now_ms, last_active_ms) < ACTIVE_GRACE_MS
+        seen.push(Seen { pid, started_us: facts.started_us, cpu_ns: facts.cpu_ns, at_ns, last_active_ms })
+        found.push(Session { pid, info, facts, cwd: w.scratch.cwd(pid), active })
+    }
+    w.seen = seen
+    // The order ps lists processes in: terminal, then pid.
+    found.sort_by { (a: Session, b: Session) -> std.Ordering =>
+        if a.facts.tdev != b.facts.tdev { a.facts.tdev.to_i32().cmp(b.facts.tdev.to_i32()) }
+        else { a.pid.cmp(b.pid) }
+    }
+    found
+}
+
+/// Records CPU times, so that the next snapshot has something to compare with.
+pub fn Watcher.prime(mut w: Watcher) needs { watcher.procs.Mac, std.sys.Clock } {
+    let _ = sessions(mut w, 0)
+    for s in mut w.seen { s.last_active_ms = 0 }
+}
+
+pub fn Watcher.snapshot(mut w: Watcher, now_ms: u64) -> Vec<Event> needs { watcher.procs.Mac, std.sys.Clock, std.sys.Fs } {
+    let found = sessions(mut w, now_ms)
+    events(w, found)
+}
+
+fn events(w: Watcher, found: Vec<Session>) -> Vec<Event> needs { std.sys.Fs } {
+    let out: Vec<Event> = []
+    let done: Vec<bool> = Vec.filled<bool>(found.len(), false)
+    for first in 0..found.len() {
+        if done[first] { continue }
+        // One group per agent and folder, in pid order so a session keeps the same #N.
+        let group: Vec<u64> = []
+        for j in first..found.len() {
+            if !done[j] && found[j].cwd == found[first].cwd && found[j].info == found[first].info {
+                done[j] = true
+                group.push(j)
+            }
+        }
+        group.sort_by { (a: u64, b: u64) -> std.Ordering => found[a].pid.cmp(found[b].pid) }
+        let cwd = found[first].cwd.clone()
+        let place = watcher.config.place(w.config, cwd)
+        let branch = git_branch(cwd)
+        for k in 0..group.len() {
+            let s = found[group[k]]
+            let suffix = if k > 0 { " #${k + 1}" } else { "" }
+            let title = if s.info.agent == "Claude" { claude_title(w.home, s.pid, cwd) } else { "" }
+            let task = if title.len() > 0 { watcher.text.clean_title("${w.config.device} · $title$suffix") } else {
+                let label = match place.project { .Some(p) => p.clone(), .None => s.info.agent.clone() }
+                let state = if s.info.remote { "remote-control" } else if s.active { "working in" } else { "standby in" }
+                watcher.text.clean_title("${w.config.device} $state $label$branch$suffix")
+            }
+            out.push(Event {
+                source: w.source.clone()
+                watcher_version: VERSION
+                provider: if s.info.openrouter { .Some("openrouter") } else { .None }
+                model: s.info.model.clone()
+                person: w.config.person.clone()
+                agent: s.info.agent.clone()
+                project: place.project.clone()
+                tag: if k == 0 { place.tag.clone() } else { "${place.tag}#${k + 1}" }
+                task
+                status: if s.active { "working" } else { "waiting" }
+                subagents: 0
+                progress: 50
+                location: w.location.clone()
+            })
+        }
+    }
+    out
+}
+
+@std.Json(rename_all: "camelCase") @derive(std.Json)
+struct SessionFile {
+    cwd: Option<str> = .None
+    custom_title: Option<str> = .None
+    name: Option<str> = .None
+    name_source: Option<str> = .None
+}
+
+/// The title the user gave a Claude session; names Claude derived by itself are not used.
+fn session_title(f: SessionFile, cwd: str) -> str {
+    let theirs = f.cwd ?? ""
+    if theirs.len() > 0 && cwd.len() > 0 && theirs != cwd { return "" }
+    let custom = f.custom_title ?? ""
+    if custom.len() > 0 { return watcher.text.clean_title(custom) }
+    let source = f.name_source ?? ""
+    if source.len() > 0 && source != "derived" { return watcher.text.clean_title(f.name ?? "") }
+    ""
+}
+
+fn claude_title(home: str, pid: i32, cwd: str) -> str needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read_text("$home/.claude/sessions/$pid.json") ?? ""
+    if raw.len() == 0 { return "" }
+    match try std.json.decode<SessionFile>(raw) { .Ok(f) => session_title(f, cwd), .Err(_) => "" }
+}
+
+/// ` (branch)`, or nothing outside a git checkout.
+fn git_branch(dir: str) -> str needs { std.sys.Fs } {
+    if dir.len() == 0 { return "" }
+    let head = (std.sys.Fs.read_text("$dir/.git/HEAD") ?? "").trim()
+    if head.starts_with("ref: refs/heads/") { " (${head[16..].clone()})" } else { "" }
+}
+
+test "titles" {
+    let title = "Fix"
+    assert session_title(SessionFile { cwd: .Some("/a"), custom_title: .Some(title.clone()) }, "/a") == "Fix"
+    assert session_title(SessionFile { cwd: .Some("/a"), custom_title: .Some(title.clone()) }, "/b") == ""
+    assert session_title(SessionFile { name: .Some("N"), name_source: .Some("user") }, "/b") == "N"
+    assert session_title(SessionFile { name: .Some("N"), name_source: .Some("derived") }, "/b") == ""
+    assert session_title(SessionFile { name: .Some("N") }, "/b") == ""
+}
+
+test "cpu share" {
+    assert share(30_000_000, 3_000_000_000) == 100
+    assert share(5, 0) == 0
+}
+
+fn session(pid: i32, command: str, cwd: str, active: bool) -> Session {
+    let none = watcher.identify.Agent { agent: "", openrouter: false, model: .None, remote: false }
+    let info = watcher.identify.identify(command).unwrap_or(none)
+    Session { pid, info, facts: watcher.procs.Facts { tdev: 0, started_us: 0, cpu_ns: 0 }, cwd: cwd.clone(), active }
+}
+
+@target(os: "macos")
+test "groups, numbering and JSON fields" {
+    provide { std.sys.MemFs, watcher.procs.Mac } {
+        let w = Watcher.new(watcher.config.Config {}, "src", "home", "/none")
+        let got = events(w, [
+            session(9, "claude", "/none/app", true), session(5, "codex -m gpt-5", "/", false)
+            session(3, "claude", "/none/app", false)
+        ])
+        assert got.len() == 3
+        assert got[0].task == "Mac mini standby in app" && got[0].tag == "main"
+        assert got[1].task == "Mac mini working in app #2" && got[1].tag == "main#2" && got[1].status == "working"
+        assert got[2].task == "Mac mini standby in Codex"
+        assert std.json.encode(events(w, [session(1, "aider -m openrouter/x", "/", true)])) == r#"[{"source":"src","watcherVersion":"2.0.0","provider":"openrouter","model":"openrouter/x","person":"Mac user","agent":"OpenCode","project":null,"tag":"main","task":"Mac mini working in OpenCode","status":"working","subagents":0,"progress":50,"location":"home"}]"#
+    }
+}

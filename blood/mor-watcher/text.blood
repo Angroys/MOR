@@ -1,0 +1,163 @@
+/// Title clean-up: strips anything that looks like a key and shortens to a fixed length.
+namespace watcher.text
+
+const TASK_MAX: u64 = 48
+
+pub fn is_alnum(b: u8) -> bool {
+    (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+pub fn is_word(b: u8) -> bool { is_alnum(b) || b == '_' }
+
+pub fn lower(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+pub fn to_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() { out.push_byte(lower(s.byte(i))) }
+    std.text.from_utf8_lossy(out)
+}
+
+/// ASCII case-insensitive comparison of `p` with the start of `s`.
+pub fn starts_with_ci(s: str, p: str) -> bool {
+    if s.len() < p.len() { return false }
+    for i in 0..p.len() { if lower(s.byte(i)) != lower(p.byte(i)) { return false } }
+    true
+}
+
+pub fn eq_ci(a: str, b: str) -> bool { a.len() == b.len() && starts_with_ci(a, b) }
+
+pub fn ends_with_ci(s: str, p: str) -> bool {
+    if s.len() < p.len() { return false }
+    let at = s.len() - p.len()
+    for i in 0..p.len() { if lower(s.byte(at + i)) != lower(p.byte(i)) { return false } }
+    true
+}
+
+fn has_at(s: str, at: u64, p: str) -> bool {
+    if s.len() - at < p.len() { return false }
+    for i in 0..p.len() { if s.byte(at + i) != p.byte(i) { return false } }
+    true
+}
+
+fn run(s: str, from: u64, underscore: bool, dash: bool) -> u64 {
+    let end = from
+    while end < s.len() {
+        let b = s.byte(end)
+        if !(is_alnum(b) || (underscore && b == '_') || (dash && b == '-')) { break }
+        end += 1
+    }
+    if end - from >= 8 { end } else { 0 }
+}
+
+/// End of the secret that starts at `at`, or 0 if there is none.
+fn secret_end(s: str, at: u64) -> u64 {
+    let left = s.len() - at
+    if has_at(s, at, "sk-") { return run(s, at + 3, true, true) }
+    if has_at(s, at, "github_pat_") { return run(s, at + 11, true, false) }
+    if left > 4 && has_at(s, at, "gh") && "pousr".contains(s[at + 2..at + 3].clone()) && s.byte(at + 3) == '_' {
+        return run(s, at + 4, true, false)
+    }
+    if has_at(s, at, "AIza") { return run(s, at + 4, true, true) }
+    if left > 5 && has_at(s, at, "xox") && "baprs".contains(s[at + 3..at + 4].clone()) && s.byte(at + 4) == '-' {
+        return run(s, at + 5, false, true)
+    }
+    0
+}
+
+fn is_space(c: u32) -> bool {
+    c <= 0x20 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029
+        || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff
+}
+
+/// Lengths are counted in UTF-16 units, as the original JavaScript does.
+fn units(c: u32) -> u64 { if c > 0xffff { 2 } else { 1 } }
+
+fn strip_secrets(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let at: u64 = 0
+    while at < raw.len() {
+        // Secrets are ASCII, so they always start and end on a character boundary.
+        let end = if raw.is_char_boundary(at) { secret_end(raw, at) } else { 0 }
+        if end > 0 { at = end } else {
+            out.push_byte(raw.byte(at))
+            at += 1
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+pub fn clean_title(raw: str) -> str {
+    let text = ""
+    let total: u64 = 0
+    let gap = false
+    for c in strip_secrets(raw).chars() {
+        if is_space(c) { gap = text.len() > 0 } else {
+            if gap { text.push(" "); total += 1; gap = false }
+            text.push_char(c)
+            total += units(c)
+        }
+    }
+    if total <= TASK_MAX { return text }
+
+    let used: u64 = 0
+    let bytes: u64 = 0
+    let space: u64 = 0
+    let space_used: u64 = 0
+    for c in text.chars() {
+        if used + units(c) > TASK_MAX - 1 { break }
+        if c == 32 { space = bytes; space_used = used }
+        used += units(c)
+        bytes += if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+    }
+    let end = if space_used > TASK_MAX / 2 { space } else { bytes }
+    while end > 0 {
+        let b = text.byte(end - 1)
+        if !(b == ',' || b == '.' || b == ';' || b == ':' || b == '!' || b == '?' || b == '-') { break }
+        end -= 1
+    }
+    let cut = text[0..end].clone()
+    cut.push("…")
+    cut
+}
+
+/// JavaScript's `encodeURIComponent`.
+pub fn encode_uri_component(s: str) -> str {
+    let hex = "0123456789ABCDEF"
+    let out = ""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if is_word(b) || b == '-' || b == '.' || b == '!' || b == '~' || b == '*' || b == '\'' || b == '(' || b == ')' {
+            out.push_byte(b)
+        } else {
+            out.push_byte('%')
+            out.push_byte(hex.byte((b / 16).to_u64()))
+            out.push_byte(hex.byte((b % 16).to_u64()))
+        }
+    }
+    out
+}
+
+test "secrets are removed" {
+    let keys: Vec<str> = ["sk-abcd_efgh-1", "ghp_abcdefgh1", "github_pat_abcdefgh1", "AIzaabcdefgh", "xoxb-1234-5678"]
+    for key in keys { assert clean_title("fix $key now") == "fix now" }
+    assert clean_title("sk-short") == "sk-short"
+    assert clean_title("xox") == "xox"
+    assert clean_title("ghp_é") == "ghp_é"
+}
+
+fn times(s: str, n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(s) }
+    out
+}
+
+test "whitespace and length" {
+    assert clean_title("  a\n\t b\u{a0}c ") == "a b c"
+    assert clean_title(" \n") == ""
+    assert clean_title(times("x", 48)) == times("x", 48)
+    assert clean_title(times("x", 49)) == "${times("x", 47)}…"
+    assert clean_title("${times("a", 30)}, ${times("b", 30)}") == "${times("a", 30)}…"
+    assert clean_title("${times("x", 46)}\u{1f600}tail") == "${times("x", 46)}…"
+}
+
+test "uri" { assert encode_uri_component("mac mini/é") == "mac%20mini%2F%C3%A9" }

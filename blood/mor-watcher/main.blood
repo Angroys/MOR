@@ -1,0 +1,121 @@
+/// Reports running AI coding agents to an Agent World status bridge.
+namespace watcher
+
+const INTERVAL_MS: u64 = 3000
+const HEARTBEAT_MS: u64 = 30_000
+const POST_TIMEOUT_MS: u64 = 2500
+/// How long the first CPU measurement lasts.
+const FIRST_SAMPLE_MS: u64 = 500
+
+const USAGE: str = """
+Usage: mor-watcher-blood [--once] [--config FILE]
+
+  --once         Print one snapshot as JSON and exit; nothing is sent
+  --config FILE  Names for people, machines and workspaces (see examples/config.json)
+
+Environment: STATUS_BRIDGE_URL, STATUS_BRIDGE_HOST, AGENT_SOURCE, AGENT_LOCATION,
+BRIDGE_TOKEN, MOR_WATCHER_CONFIG
+"""
+
+/// Empty counts as unset.
+fn setting(name: str) -> Option<str> needs { std.sys.Env } {
+    let v = std.sys.Env.var(name) ?? ""
+    if v.len() > 0 { .Some(v) } else { .None }
+}
+
+fn endpoint(url: str, host: str, source: str) -> str {
+    let base = if url.len() > 0 { url.clone() } else { "http://${if host.len() > 0 { host.clone() } else { "127.0.0.1" }}:5174" }
+    let end = base.len()
+    while end > 0 && base.byte(end - 1) == '/' { end -= 1 }
+    "${base[0..end].clone()}/status?source=${text.encode_uri_component(source)}"
+}
+
+struct BadConfig { why: str }
+
+/// A missing file at the default location is fine; anything else wrong is an error.
+fn load_config(explicit: str, home: str) -> config.Config needs { std.sys.Fs } fails { BadConfig } {
+    let path = if explicit.len() > 0 { explicit.clone() } else { "$home/.config/mor-watcher/config.json" }
+    if explicit.len() == 0 && !(std.sys.Fs.exists(path) ?? false) { return config.Config {} }
+    let raw = try { std.sys.Fs.read_text(path)? } catch { _ => fail BadConfig { why: "cannot read $path" } }
+    try { std.json.decode<config.Config>(raw)? } catch { _ => fail BadConfig { why: "$path is not a valid config" } }
+}
+
+fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
+
+fn pause(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
+
+struct PostFailed { why: str }
+
+fn post(url: str, token: str, body: str) needs { http.Client } fails { PostFailed } {
+    try {
+        let req = http.ClientRequest.post(url)
+            .with_header("Content-Type", "application/json")?
+            .with_header("X-Watcher-Version", snapshot.VERSION)?
+            .with_timeout(http.ClientTimeout { total_ms: POST_TIMEOUT_MS })
+            .with_json_body(body)
+        if token.len() > 0 { req = req.with_bearer(token)? }
+        let res = http.Client.execute(req)?
+        if res.status < 200 || res.status > 299 { fail PostFailed { why: "HTTP ${res.status}" } }
+    } catch {
+        PostFailed { why } => fail PostFailed { why }
+        _ => fail PostFailed { why: "request failed" }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, procs.Mac, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let once = false
+        let explicit = setting("MOR_WATCHER_CONFIG") ?? ""
+        let args = std.os.args()
+        let i: u64 = 0
+        while i < args.len() {
+            if args[i] == "--once" { once = true }
+            else if args[i] == "--config" && i + 1 < args.len() { i += 1; explicit = args[i].clone() }
+            else {
+                std.sys.Stdio.eprintln(USAGE)
+                return if args[i] == "--help" || args[i] == "-h" { 0 } else { 2 }
+            }
+            i += 1
+        }
+        let home = setting("HOME") ?? ""
+        let config = try { load_config(explicit, home)? } catch {
+            BadConfig { why } => { std.sys.Stdio.eprintln("mor-watcher: config: $why"); return 2 }
+        }
+        let source = setting("AGENT_SOURCE") ?? "mac-mini"
+        let url = endpoint(setting("STATUS_BRIDGE_URL") ?? "", setting("STATUS_BRIDGE_HOST") ?? "", source)
+        let token = setting("BRIDGE_TOKEN") ?? ""
+        let w = snapshot.Watcher.new(move config, source, setting("AGENT_LOCATION") ?? "home", home)
+        w.prime()
+        pause(FIRST_SAMPLE_MS)
+        if once {
+            let text = std.json.format_pretty(std.json.encode(w.snapshot(now_ms()))) ?? "[]"
+            try { std.sys.Stdio.write_out("$text\n")? } catch { _ => return 1 }
+            return 0
+        }
+
+        let last_post: u64 = 0
+        let published = false
+        while true {
+            let start = now_ms()
+            let began = std.sys.Clock.now()
+            let events = w.snapshot(start)
+            // With nothing to report, one empty update clears the old state, then a heartbeat follows.
+            if events.len() > 0 || published || start > last_post + HEARTBEAT_MS {
+                try {
+                    post(url, token, std.json.encode(events))?
+                    last_post = start
+                    published = events.len() > 0
+                } catch { PostFailed { why } => std.sys.Stdio.eprintln("Status bridge POST failed: $why") }
+            }
+            let spent = (std.sys.Clock.now() - began) / 1_000_000
+            if spent < INTERVAL_MS { pause(INTERVAL_MS - spent) }
+        }
+        0
+    }
+}
+
+test "endpoints" {
+    assert endpoint("", "", "mac-mini") == "http://127.0.0.1:5174/status?source=mac-mini"
+    assert endpoint("", "bridge.test", "a b") == "http://bridge.test:5174/status?source=a%20b"
+    assert endpoint("https://x.test/b//", "y", "m") == "https://x.test/b/status?source=m"
+}

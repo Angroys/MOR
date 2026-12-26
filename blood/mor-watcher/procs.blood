@@ -1,0 +1,159 @@
+/// Process inspection through libproc and sysctl, without spawning `ps` or `lsof`.
+/// The kernel fills plain byte buffers; the offsets are those of <sys/proc_info.h> on 64-bit macOS.
+namespace watcher.procs
+
+@repr(C) @derive(Copy)
+pub struct Timebase { numer: u32, denom: u32 }
+
+pub extern service Mac {
+    fn list(@ptr mut pids: [i32], bytes: i32) -> i32 = "proc_listallpids"
+    fn info(pid: i32, flavor: i32, arg: u64, @ptr mut out: [u8], size: i32) -> i32 = "proc_pidinfo"
+    fn sysctl(@ptr mut mib: [i32], count: u32, @ptr mut out: [u8], mut size: u64, @ptr new: Option<[u8]>, new_size: u64) -> i32 = "sysctl"
+    fn timebase(mut t: Timebase) -> i32 = "mach_timebase_info"
+}
+
+const CTL_KERN: i32 = 1
+const KERN_ARGMAX: i32 = 8
+const KERN_PROCARGS2: i32 = 49
+const PIDTASKALLINFO: i32 = 2
+const PIDVNODEPATHINFO: i32 = 9
+const TASKALLINFO_SIZE: u64 = 232
+const VNODEPATHINFO_SIZE: u64 = 2352
+
+/// Buffers that every scan reuses.
+pub struct Scratch {
+    pids: Vec<i32>
+    args: Vec<u8>
+    info: Vec<u8>
+    numer: u64
+    denom: u64
+}
+
+@derive(Copy)
+pub struct Facts {
+    pub tdev: u32
+    /// Start time in microseconds since the Unix epoch.
+    pub started_us: u64
+    /// User plus system CPU time in nanoseconds.
+    pub cpu_ns: u64
+}
+
+fn u32_at(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+fn u64_at(b: [u8], at: u64) -> u64 { u32_at(b, at).to_u64() | (u32_at(b, at + 4).to_u64() << 32) }
+
+pub fn Scratch.new() -> Scratch needs { Mac } {
+    let t = Timebase { numer: 1, denom: 1 }
+    if Mac.timebase(mut t) != 0 || t.denom == 0 { t = Timebase { numer: 1, denom: 1 } }
+    let out: Vec<u8> = Vec.filled<u8>(4, 0)
+    let size: u64 = 4
+    let mib: Vec<i32> = [CTL_KERN, KERN_ARGMAX]
+    let ok = Mac.sysctl(mut mib, 2, mut out, mut size, .None, 0) == 0
+    let max = u32_at(out, 0).to_u64()
+    Scratch {
+        pids: []
+        args: Vec.filled<u8>(if ok && max > 0 { max } else { 1 << 20 }, 0)
+        info: Vec.filled<u8>(VNODEPATHINFO_SIZE, 0)
+        numer: t.numer.to_u64()
+        denom: t.denom.to_u64()
+    }
+}
+
+/// Fills `s.pids` and returns how many entries are valid.
+pub fn Scratch.scan(mut s: Scratch) -> u64 needs { Mac } {
+    // Room for processes that start between calls; grown until everything fits.
+    if s.pids.len() == 0 { s.pids = Vec.filled<i32>(2048, 0) }
+    while true {
+        let room = s.pids.len()
+        let got = std.num.max(Mac.list(mut s.pids, (room * 4).to_i32()), 0).to_u64()
+        if got < room { return got }
+        s.pids = Vec.filled<i32>(room * 2, 0)
+    }
+    0
+}
+
+pub fn Scratch.pid(s: Scratch, i: u64) -> i32 { s.pids[i] }
+
+/// The command line as `ps -ww -o command=` prints it: arguments joined by spaces.
+/// `None` when the process is gone or belongs to another user.
+pub fn Scratch.command(mut s: Scratch, pid: i32) -> Option<str> needs { Mac } {
+    let mib: Vec<i32> = [CTL_KERN, KERN_PROCARGS2, pid]
+    let size = s.args.len()
+    if Mac.sysctl(mut mib, 3, mut s.args, mut size, .None, 0) != 0 || size > s.args.len() { return .None }
+    parse_procargs(s.args.view_of()[0..size])
+}
+
+pub fn Scratch.facts(mut s: Scratch, pid: i32) -> Option<Facts> needs { Mac } {
+    if Mac.info(pid, PIDTASKALLINFO, 0, mut s.info, TASKALLINFO_SIZE.to_i32()) != TASKALLINFO_SIZE.to_i32() { return .None }
+    let ticks = u64_at(s.info, 152) + u64_at(s.info, 160)
+    .Some(Facts {
+        tdev: u32_at(s.info, 108)
+        started_us: u64_at(s.info, 120) * 1_000_000 + u64_at(s.info, 128)
+        // Split so that the multiplication can't overflow.
+        cpu_ns: ticks / s.denom * s.numer + ticks % s.denom * s.numer / s.denom
+    })
+}
+
+pub fn Scratch.cwd(mut s: Scratch, pid: i32) -> str needs { Mac } {
+    if Mac.info(pid, PIDVNODEPATHINFO, 0, mut s.info, VNODEPATHINFO_SIZE.to_i32()) != VNODEPATHINFO_SIZE.to_i32() { return "" }
+    let end: u64 = 152
+    while end < 152 + 1024 && s.info[end] != 0 { end += 1 }
+    std.text.from_utf8_lossy(s.info.view_of()[152..end])
+}
+
+/// Layout: argc, executable path, NUL padding, then argc NUL-terminated arguments, then the
+/// environment. Only the arguments are ever read.
+fn parse_procargs(b: [u8]) -> Option<str> {
+    if b.len() < 4 { return .None }
+    let argc = u32_at(b, 0).to_u64()
+    let at: u64 = 4
+    while at < b.len() && b[at] != 0 { at += 1 }
+    while at < b.len() && b[at] == 0 { at += 1 }
+    if at >= b.len() { return .None }
+    let out = std.bytes.Bytes.new()
+    let seen: u64 = 0
+    while at < b.len() && seen < argc {
+        if seen > 0 { out.push_byte(' ') }
+        while at < b.len() && b[at] != 0 {
+            let c = b[at]
+            // ps escapes control characters too, so an argument can never fake a separate word.
+            if (c < 32 && c != 9) || c == 127 {
+                out.push_byte('\\')
+                out.push_byte('0' + c / 64)
+                out.push_byte('0' + c / 8 % 8)
+                out.push_byte('0' + c % 8)
+            } else { out.push_byte(c) }
+            at += 1
+        }
+        at += 1
+        seen += 1
+    }
+    .Some(std.text.from_utf8_lossy(out))
+}
+
+test "parses arguments and never the environment" {
+    let got = parse_procargs(b"\x03\0\0\0/usr/bin/node\0\0\0\0node\0a\nb\0x y\0TOKEN=secret\0")
+    assert (got ?? "") == "node a\\012b x y"
+    assert parse_procargs(b"\x01\0").is_none()
+    assert parse_procargs(b"\x01\0\0\0").is_none()
+}
+
+@target(os: "macos")
+test "reads processes on this Mac" {
+    provide { Mac } {
+        let s = Scratch.new()
+        let n = s.scan()
+        assert n > 10
+        let commands: u64 = 0
+        let folders: u64 = 0
+        for i in 0..n {
+            let pid = s.pid(i)
+            if (s.command(pid) ?? "").len() > 0 { commands += 1 }
+            if s.cwd(pid).starts_with("/") { folders += 1 }
+        }
+        assert commands > 5
+        assert folders > 5
+    }
+}
