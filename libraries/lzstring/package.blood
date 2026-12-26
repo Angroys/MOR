@@ -1,0 +1,4 @@
+Package {
+    name: "mor_lzstring"
+    ffi: Ffi { symbols: ["lzstring_*"] }
+}

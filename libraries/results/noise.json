@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.973167,
+    "high": 0.06111498306078974,
+    "low": 0.05706086727780421,
+    "original_ms": 0.11509383582089552,
+    "speedup": 0.058329495588004224,
+    "task": "Simplex noise in 2D for 1,000 points, one call each"
+   },
+   {
+    "blood_ms": 2.375497,
+    "high": 0.2190241452786046,
+    "low": 0.1850713166974081,
+    "original_ms": 0.4678076666666667,
+    "speedup": 0.1969304388372903,
+    "task": "Perlin noise in 2D with 8 octaves, 1,000 points"
+   },
+   {
+    "blood_ms": 2.358141,
+    "high": 2.3522898295263435,
+    "low": 2.1170169295094983,
+    "original_ms": 5.225803,
+    "speedup": 2.216068928872362,
+    "task": "A 128 x 128 grid with 4 octaves, in one call with Blood"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.2.2"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 16542,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 16542,
+  "failed": 0,
+  "refused": 0
+ }
+}

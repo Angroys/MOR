@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.834719,
+    "high": 12.66458456081868,
+    "low": 11.347569465285895,
+    "original_ms": 9.705576,
+    "speedup": 11.627357230397296,
+    "task": "Rotate 300 vectors one by one"
+   },
+   {
+    "blood_ms": 0.484951,
+    "high": 6.201256606778004,
+    "low": 4.8039477031276405,
+    "original_ms": 2.531845,
+    "speedup": 5.220826434010859,
+    "task": "100 steps between two rotations"
+   },
+   {
+    "blood_ms": 0.004212785909712722,
+    "high": 2.2978271201465943,
+    "low": 2.160534460416209,
+    "original_ms": 0.009291554765291607,
+    "speedup": 2.2055606347974175,
+    "task": "One multiplication"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.9.9"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 1292,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 1292,
+  "failed": 0,
+  "refused": 0
+ }
+}

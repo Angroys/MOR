@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.4883180625,
+    "high": 3.9141681430983906,
+    "low": 3.714173249883753,
+    "original_ms": 1.87146825,
+    "speedup": 3.8324780378157732,
+    "task": "CRC-32C of 1 MB"
+   },
+   {
+    "blood_ms": 0.002096211446740859,
+    "high": 1.2014192002928834,
+    "low": 1.1058232996352617,
+    "original_ms": 0.0023923941704035875,
+    "speedup": 1.1412942974446718,
+    "task": "XMODEM check of a 1 KB packet"
+   },
+   {
+    "blood_ms": 0.0015039362536776726,
+    "high": 0.21902126311323075,
+    "low": 0.20323661606218044,
+    "original_ms": 0.000315183470821876,
+    "speedup": 0.20957236056457676,
+    "task": "CRC-32C of 9 bytes"
+   },
+   {
+    "blood_ms": 0.006402362773029439,
+    "high": 32.123960587280486,
+    "low": 27.882578814089296,
+    "original_ms": 0.20131794871794872,
+    "speedup": 31.44432076951648,
+    "task": "Make a new check function"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.7"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 326,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 326,
+  "failed": 0,
+  "refused": 0
+ }
+}

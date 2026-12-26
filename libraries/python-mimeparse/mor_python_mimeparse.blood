@@ -1,0 +1,358 @@
+/// Media types and HTTP Accept headers, after the Python library python-mimeparse.
+/// Values cross in Python's marshal format, version 2 on the way in.
+namespace mor_python_mimeparse
+
+enum Bad { Invalid, Unsupported }
+
+struct Param { name: Vec<u8>, value: Vec<u8> }
+
+struct Media { kind: Vec<u8>, sub: Vec<u8>, params: Vec<Param> }
+
+/// The length of the character at `i` if Python counts it as white space, or 0.
+priv fn space_at(t: [u8], i: u64) -> u64 {
+    let c = t[i]
+    if c < 128 { return if (c >= 9 && c <= 13) || (c >= 28 && c <= 32) { 1 } else { 0 } }
+    if c == 0xc2 && i + 1 < t.len() && (t[i + 1] == 0x85 || t[i + 1] == 0xa0) { return 2 }
+    if c < 0xe1 || c > 0xe3 || i + 2 >= t.len() { return 0 }
+    let b = t[i + 1]
+    let low = t[i + 2]
+    let yes = (c == 0xe2 && b == 0x80 && ((low >= 0x80 && low <= 0x8a) || low == 0xa8 || low == 0xa9 || low == 0xaf))
+        || (c == 0xe1 && b == 0x9a && low == 0x80) || (c == 0xe2 && b == 0x81 && low == 0x9f) || (c == 0xe3 && b == 0x80 && low == 0x80)
+    if yes { 3 } else { 0 }
+}
+
+priv fn strip(t: [u8]) -> [u8] {
+    let a: u64 = 0
+    let b = t.len()
+    while a < b {
+        let n = space_at(t, a)
+        if n == 0 { break }
+        a += n
+    }
+    while b > a {
+        let i = b - 1
+        while i > a && t[i] >= 0x80 && t[i] < 0xc0 { i -= 1 }
+        if space_at(t[..b], i) == 0 { break }
+        b = i
+    }
+    t[a..b]
+}
+
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// Reads digits, with single underscores between them, into `o`. Returns where they end.
+priv fn digits(t: [u8], from: u64, mut o: Vec<u8>) -> u64 {
+    let i = from
+    while i < t.len() && (digit(t[i]) || (t[i] == '_' && i > from && t[i - 1] != '_' && i + 1 < t.len() && digit(t[i + 1]))) {
+        if t[i] != '_' { o.push(t[i]) }
+        i += 1
+    }
+    i
+}
+
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+/// What `float(text)` gives in Python. Fails with `Invalid` where Python does.
+priv fn number(text: [u8]) -> f64 fails { Bad } {
+    let t = strip(text)
+    if !t.is_ascii() { fail .Unsupported }
+    let o: Vec<u8> = []
+    let i: u64 = 0
+    if i < t.len() && (t[i] == '-' || t[i] == '+') {
+        if t[i] == '-' { o.push('-') }
+        i += 1
+    }
+    let word = t[i..].to_vec()
+    for c in mut word { c = lower(c) }
+    if word == b"nan" { return std.f64.NAN }
+    if word == b"inf" || word == b"infinity" { return if o.len() == 1 { std.f64.NEG_INFINITY } else { std.f64.INFINITY } }
+    let whole = digits(t, i, mut o)
+    let count = whole - i
+    if count == 0 { o.push('0') }
+    i = whole
+    if i < t.len() && t[i] == '.' {
+        o.push('.')
+        i += 1
+        let end = digits(t, i, mut o)
+        if end == i {
+            if count == 0 { fail .Invalid }
+            o.push('0')
+        }
+        i = end
+    } else if count == 0 { fail .Invalid }
+    if i < t.len() && (t[i] == 'e' || t[i] == 'E') {
+        o.push('e')
+        i += 1
+        if i < t.len() && (t[i] == '-' || t[i] == '+') {
+            if t[i] == '-' { o.push('-') }
+            i += 1
+        }
+        let end = digits(t, i, mut o)
+        if end == i { fail .Invalid }
+        i = end
+    }
+    if i < t.len() { fail .Invalid }
+    std.num.parse_f64_bytes(o) catch { std.Malformed {} => fail Bad.Unsupported }
+}
+
+/// Takes one of two characters that follow a backslash out of its escape, as `str.replace` does.
+priv fn unescape(t: [u8], c: u8) -> Vec<u8> {
+    let o: Vec<u8> = Vec.with_capacity<u8>(t.len())
+    let i: u64 = 0
+    while i < t.len() {
+        if t[i] == '\\' && i + 1 < t.len() && t[i + 1] == c { i += 1 }
+        o.push(t[i])
+        i += 1
+    }
+    o
+}
+
+priv fn find_param(params: Vec<Param>, name: [u8]) -> Option<u64> {
+    for i in 0..params.len() { if params[i].name == name { return .Some(i) } }
+    .None
+}
+
+priv fn set_param(mut params: Vec<Param>, move name: Vec<u8>, move value: Vec<u8>) {
+    if find_param(params, name) is .Some(i) { params[i].value = value } else { params.push(Param { name, value }) }
+}
+
+/// Where the part that starts at `from` ends: at a semicolon that has an even number of quotes before it.
+priv fn part_end(t: [u8], from: u64) -> u64 {
+    let quotes: u64 = 0
+    for i in from..t.len() {
+        if t[i] == ';' && (quotes % 2 == 0 || i == from) { return i }
+        if t[i] == '"' && !(i > from && t[i - 1] == '\\') { quotes += 1 }
+    }
+    t.len()
+}
+
+fn parse_mime_type(t: [u8]) -> Media fails { Bad } {
+    let end = part_end(t, 0)
+    let full = strip(t[..end])
+    let m = Media { kind: [], sub: [], params: [] }
+    while end < t.len() {
+        let from = end + 1
+        end = part_end(t, from)
+        let p = strip(t[from..end])
+        let eq = std.bytes.find_byte(p, 0, p.len(), '=')
+        if eq == p.len() { continue }
+        let name = strip(p[..eq]).to_vec()
+        // Lower case beyond ASCII is not covered.
+        if !std.bytes.is_ascii(name) { fail .Unsupported }
+        for c in mut name { c = lower(c) }
+        let value = strip(p[eq + 1..])
+        if value.len() >= 2 && value[0] == '"' && value[value.len() - 1] == '"' {
+            set_param(mut m.params, move name, unescape(unescape(value[1..value.len() - 1], '\\'), '"'))
+        } else { set_param(mut m.params, move name, value.to_vec()) }
+    }
+    if full == b"*" {
+        m.kind.push('*')
+        m.sub.push('*')
+        return m
+    }
+    let slash = std.bytes.find_byte(full, 0, full.len(), '/')
+    if slash == full.len() || full.count_byte('/') != 1 { fail .Invalid }
+    m.kind = strip(full[..slash]).to_vec()
+    m.sub = strip(full[slash + 1..]).to_vec()
+    m
+}
+
+/// The parsed range and the value of its `q`.
+fn parse_media_range(t: [u8]) -> (Media, f64) fails { Bad } {
+    let m = parse_mime_type(t)?
+    if find_param(m.params, b"q") is .Some(i) {
+        let q = number(m.params[i].value) catch { Bad.Invalid => 2.0, Bad.Unsupported => fail Bad.Unsupported }
+        if q >= 0.0 && q <= 1.0 { return (m, q) }
+        m.params[i].value = b"1"
+    } else { m.params.push(Param { name: b"q", value: b"1" }) }
+    (m, 1.0)
+}
+
+/// How well the media type fits a range, or -1 if it does not match.
+priv fn fitness(target: Media, target_q: f64, m: Media) -> f64 {
+    let same_kind = m.kind == target.kind
+    let same_sub = m.sub == target.sub
+    let kind_ok = same_kind || m.kind == b"*" || target.kind == b"*"
+    let sub_ok = same_sub || m.sub == b"*" || target.sub == b"*"
+    if !kind_ok || !sub_ok { return -1.0 }
+    let points: u64 = 0
+    if same_kind { points += 100 }
+    if same_sub { points += 10 }
+    for p in target.params {
+        if p.name != b"q" && find_param(m.params, p.name) is .Some(i) && m.params[i].value == p.value { points += 1 }
+    }
+    points.to_f64() + target_q
+}
+
+/// The ranges of a header, split at every comma.
+priv fn parse_header(t: [u8], skip_blank: bool) -> Vec<(Media, f64)> fails { Bad } {
+    let ranges: Vec<(Media, f64)> = []
+    let from: u64 = 0
+    while true {
+        let end = std.bytes.find_byte(t, from, t.len(), ',')
+        if !skip_blank || strip(t[from..end]).len() > 0 { ranges.push(parse_media_range(t[from..end])?) }
+        if end >= t.len() { break }
+        from = end + 1
+    }
+    ranges
+}
+
+/// The `q` and the fitness of the best range.
+priv fn best(target: [u8], ranges: Vec<(Media, f64)>) -> (f64, f64) fails { Bad } {
+    let (m, q) = parse_media_range(target)?
+    let result: (f64, f64) = (0.0, -1.0)
+    for r in ranges {
+        let f = fitness(m, q, r.0)
+        if f > result.1 { result = (r.1, f) }
+    }
+    result
+}
+
+/// Reads marshal data.
+struct Input { at: u64 }
+
+priv fn Input.length(mut r: Input, t: [u8], kind: u8) -> u64 fails { Bad } {
+    if t[r.at] != kind { fail .Unsupported }
+    r.at += 5
+    std.bytes.load_u32_le(t, r.at - 4).to_u64()
+}
+
+priv fn Input.text(mut r: Input, t: [u8]) -> [u8] from { t } fails { Bad } {
+    let n = r.length(t, 'u')?
+    r.at += n
+    t[r.at - n..r.at]
+}
+
+/// A tuple of the header and the list of types that the server has. Returns the best type, or nothing.
+fn best_match(t: [u8]) -> Vec<u8> fails { Bad } {
+    let r = Input { at: 5 }
+    let ranges = parse_header(r.text(t)?, true)?
+    let count = r.length(t, '[')?
+    if count == 0 { fail .Invalid }
+    let winner: (u64, u64) = (0, 0)
+    let top: (f64, f64) = (-1.0, -1.0)
+    for _ in 0..count {
+        let n = r.length(t, 'u')?
+        let (q, f) = best(t[r.at..r.at + n], ranges)?
+        if q > top.0 || (q == top.0 && f >= top.1) {
+            top = (q, f)
+            winner = (r.at, r.at + n)
+        }
+        r.at += n
+    }
+    if top.0 == 0.0 { [] } else { t[winner.0..winner.1].to_vec() }
+}
+
+/// A tuple of a media type and a list of ranges that are parsed already.
+fn quality_parsed(t: [u8]) -> (f64, f64) fails { Bad } {
+    let r = Input { at: 5 }
+    let (target, target_q) = parse_media_range(r.text(t)?)?
+    let count = r.length(t, '[')?
+    let top = -1.0f64
+    let chosen: Vec<u8> = b"0"
+    for _ in 0..count {
+        if r.length(t, '(')? != 3 { fail .Unsupported }
+        let m = Media { kind: r.text(t)?.to_vec(), sub: r.text(t)?.to_vec(), params: [] }
+        if t[r.at] != '{' { fail .Unsupported }
+        r.at += 1
+        while t[r.at] != '0' {
+            let name = r.text(t)?.to_vec()
+            m.params.push(Param { name, value: r.text(t)?.to_vec() })
+        }
+        r.at += 1
+        let f = fitness(target, target_q, m)
+        if f > top {
+            let .Some(i) = find_param(m.params, b"q") else { fail .Invalid }
+            top = f
+            chosen = m.params[i].value.clone()
+        }
+    }
+    (number(chosen)?, top)
+}
+
+priv fn put_text(mut o: Vec<u8>, s: [u8]) {
+    o.push(if s.is_ascii() { 'a' } else { 'u' })
+    o.push_u32_le(s.len().to_u32())
+    o.push_bytes(s)
+}
+
+priv fn pack(m: Media) -> Vec<u8> {
+    let o: Vec<u8> = b"(\x03\0\0\0"
+    put_text(mut o, m.kind)
+    put_text(mut o, m.sub)
+    o.push('{')
+    for p in m.params {
+        put_text(mut o, p.name)
+        put_text(mut o, p.value)
+    }
+    o.push('0')
+    o
+}
+
+priv fn copy_out(v: [u8], mut out: [u8]) -> i64 {
+    if v.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, v) }
+    v.len().to_i64()
+}
+
+@export("mimeparse_parse")
+pub fn export_parse(text: [u8], as_range: bool, mut out: [u8]) -> i64 {
+    let m = try { if as_range { parse_media_range(text)?.0 } else { parse_mime_type(text)? } } catch {
+        Bad.Invalid => return -1
+        Bad.Unsupported => return -2
+    }
+    copy_out(pack(m), mut out)
+}
+
+@export("mimeparse_best_match")
+pub fn export_best_match(input: [u8], mut out: [u8]) -> i64 {
+    let v = try { best_match(input)? } catch { Bad.Invalid => return -1, Bad.Unsupported => return -2 }
+    // One more, because 0 stands for a trap.
+    out[0] = ' '
+    if v.len() < out.len() { let _ = std.slice.copy_bytes(mut out[1..], v) }
+    v.len().to_i64() + 1
+}
+
+@export("mimeparse_quality")
+pub fn export_quality(mime: [u8], ranges: [u8], mut result: [f64]) -> i64 {
+    let v = try { best(mime, parse_header(ranges, false)?)? } catch { Bad.Invalid => return -1, Bad.Unsupported => return -2 }
+    result[0] = v.0
+    result[1] = v.1
+    1
+}
+
+@export("mimeparse_quality_parsed")
+pub fn export_quality_parsed(input: [u8], mut result: [f64]) -> i64 {
+    let v = try { quality_parsed(input)? } catch { Bad.Invalid => return -1, Bad.Unsupported => return -2 }
+    result[0] = v.0
+    result[1] = v.1
+    1
+}
+
+priv fn quality(mime: [u8], ranges: [u8]) -> f64 {
+    let v: (f64, f64) = try { best(mime, parse_header(ranges, false)?)? } catch { Bad.Invalid => (-1.0, 0.0), Bad.Unsupported => (-2.0, 0.0) }
+    v.0
+}
+
+test "quality of RFC 2616 section 14.1" {
+    let accept: Vec<u8> = b"text/*;q=0.3, text/html;q=0.7, text/html;level=1, text/html;level=2;q=0.4, */*;q=0.5"
+    assert quality(b"text/html;level=1", accept) == 1.0
+    assert quality(b"text/html", accept) == 0.7
+    assert quality(b"text/plain", accept) == 0.3
+    assert quality(b"image/jpeg", accept) == 0.5
+    assert quality(b"text/html;level=2", accept) == 0.4
+    assert quality(b"text/html;level=3", accept) == 0.7
+}
+
+test "media ranges" {
+    assert pack(parse_media_range(b"application/xml;q=")?.0) == b"(\x03\0\0\0a\x0b\0\0\0applicationa\x03\0\0\0xml{a\x01\0\0\0qa\x01\0\0\x0010"
+    assert pack(parse_media_range(b" *; q=.2")?.0) == b"(\x03\0\0\0a\x01\0\0\0*a\x01\0\0\0*{a\x01\0\0\0qa\x02\0\0\0.20"
+}
+
+test "numbers as in Python" {
+    assert number(b" 0.5 ")? == 0.5
+    assert number(b".5")? == 0.5
+    assert number(b"1_0.e-1")? == 1.0
+    assert (try number(b"1__0")).is_err()
+    assert (try number(b".")).is_err()
+    assert (try number(b"0x1")).is_err()
+}

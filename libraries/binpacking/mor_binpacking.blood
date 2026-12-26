@@ -1,0 +1,86 @@
+/// Greedy bin packing, after the Python library binpacking.
+namespace mor_binpacking
+
+@derive(Copy) priv struct Item { weight: f64, index: u64 }
+
+/// The items within the bounds, heaviest first. Equal ones keep their order.
+priv fn ordered(weights: [f64], lower: f64, upper: f64) -> Vec<Item> {
+    let items: Vec<Item> = Vec.with_capacity<Item>(weights.len())
+    for i in 0..weights.len() {
+        if lower <= weights[i] && weights[i] <= upper { items.push(Item { weight: weights[i], index: i }) }
+    }
+    std.slice.sort_unstable_by(mut items) { (a: Item, b: Item) -> Ordering =>
+        if a.weight > b.weight { .Less } else if a.weight < b.weight { .Greater } else { a.index.cmp(b.index) }
+    }
+    items
+}
+
+/// Puts each item into the lightest of `bins` bins. `out` gets pairs of item and bin.
+@export("binpacking_bin_number")
+pub fn bin_number(weights: [f64], bins: u64, lower: f64, upper: f64, mut out: [u64]) -> i64 {
+    let items = ordered(weights, lower, upper)
+    if items.len() == 0 { return 0 }
+    if bins == 0 { return -1 }
+    let sums: Vec<f64> = Vec.filled<f64>(bins, 0.0)
+    for k in 0..items.len() {
+        let best: u64 = 0
+        for b in 1..bins { if sums[b] < sums[best] { best = b } }
+        sums[best] += items[k].weight
+        out[2 * k] = items[k].index
+        out[2 * k + 1] = best
+    }
+    items.len().to_i64()
+}
+
+/// Puts each item into the lightest bin that still has room, or into a new one.
+@export("binpacking_volume")
+pub fn volume(weights: [f64], limit: f64, lower: f64, upper: f64, mut out: [u64]) -> i64 {
+    let items = ordered(weights, lower, upper)
+    let sums: Vec<f64> = [0.0]
+    for k in 0..items.len() {
+        let weight = items[k].weight
+        let best = sums.len()
+        for b in 0..sums.len() {
+            if sums[b] + weight <= limit && (best == sums.len() || sums[b] < sums[best]) { best = b }
+        }
+        if best == sums.len() {
+            if k == 0 { best = 0 } else { sums.push(0.0) }
+        }
+        sums[best] += weight
+        out[2 * k] = items[k].index
+        out[2 * k + 1] = best
+    }
+    items.len().to_i64()
+}
+
+priv const ALL: f64 = std.f64.INFINITY
+
+test "three bins of the same weight" {
+    let weights: [f64; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    let out: [u64; 12] = [0; 12]
+    assert bin_number(weights, 3, 0.0 - ALL, ALL, mut out) == 6
+    let sums: [f64; 3] = [0.0; 3]
+    for k in 0..6u64 { sums[out[2 * k + 1]] += weights[out[2 * k]] }
+    for s in sums { assert s == 7.0 }
+}
+
+test "an item heavier than the limit gets its own bin" {
+    let weights: [f64; 3] = [12.0, 3.0, 4.0]
+    let out: [u64; 6] = [0; 6]
+    assert volume(weights, 10.0, 0.0 - ALL, ALL, mut out) == 3
+    let want: [u64; 6] = [0, 0, 2, 1, 1, 1]
+    assert out == want
+}
+
+test "bounds leave items out" {
+    let weights: [f64; 3] = [1.0, 5.0, 9.0]
+    let out: [u64; 6] = [0; 6]
+    assert bin_number(weights, 2, 2.0, 8.0, mut out) == 1
+    assert out[0] == 1
+}
+
+test "refuses to fill no bins" {
+    let weights: [f64; 1] = [1.0]
+    let out: [u64; 2] = [0; 2]
+    assert bin_number(weights, 0, 0.0 - ALL, ALL, mut out) == -1
+}

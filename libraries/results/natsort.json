@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 3.5072495,
+    "high": 11.986321905279443,
+    "low": 9.973134825877949,
+    "original_ms": 38.13485,
+    "speedup": 10.873150028248633,
+    "task": "Sort 5,000 file names"
+   },
+   {
+    "blood_ms": 1.7647356,
+    "high": 12.269448520249018,
+    "low": 10.216846825329855,
+    "original_ms": 20.79365,
+    "speedup": 11.782869909804052,
+    "task": "Sort 5,000 words without numbers"
+   },
+   {
+    "blood_ms": 0.005150487488415199,
+    "high": 15.724661415858462,
+    "low": 13.888277179656349,
+    "original_ms": 0.07486647311827957,
+    "speedup": 14.535803317001342,
+    "task": "Sort 5 names"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "8.4.0"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 2872,
+  "failed": 0,
+  "refused": 40
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 2872,
+  "failed": 0,
+  "refused": 40
+ }
+}

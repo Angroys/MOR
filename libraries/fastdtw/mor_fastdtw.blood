@@ -1,0 +1,224 @@
+/// Approximate dynamic time warping, after the Python library fastdtw.
+namespace mor_fastdtw
+
+/// The distance between two points: the sum of differences, Euclidean, the largest difference, or a general p-norm.
+@derive(Copy) priv struct Norm { kind: u32, p: f64 }
+
+/// The cells of one row that are searched, from `lo` up to but not including `hi`.
+@derive(Copy) priv struct Span { lo: u64, hi: u64 }
+
+@derive(Copy) priv struct Step { i: u32, j: u32 }
+
+priv struct Found { distance: f64, path: Vec<Step> }
+
+@inline priv fn distance(a: [f64], b: [f64], norm: Norm) -> f64 {
+    if a.len() == 1 && norm.kind < 3 { return (a[0] - b[0]).abs() }
+    if norm.kind == 0 {
+        let s: f64 = 0.0
+        for k in 0..a.len() { s += (a[k] - b[k]).abs() }
+        return s
+    }
+    if norm.kind == 1 {
+        let s: f64 = 0.0
+        for k in 0..a.len() {
+            let d = a[k] - b[k]
+            s += d * d
+        }
+        return s.sqrt()
+    }
+    if norm.kind == 2 {
+        let s: f64 = 0.0
+        for k in 0..a.len() {
+            let d = (a[k] - b[k]).abs()
+            if d > s || d.is_nan() { s = d }
+        }
+        return s
+    }
+    let s: f64 = 0.0
+    for k in 0..a.len() { s += (a[k] - b[k]).abs().pow(norm.p) }
+    s.pow(1.0 / norm.p)
+}
+
+/// Fills the table inside `spans` and walks back. `.None` if the walk leaves the searched cells.
+priv fn search(x: [f64], y: [f64], dim: u64, spans: [Span], norm: Norm) -> Option<Found> {
+    let nx = x.len() / dim
+    let ny = y.len() / dim
+    let inf = std.f64.INFINITY
+    // Where each cell came from: 0 above, 1 left, 2 diagonal.
+    let total: u64 = 0
+    let starts: Vec<u64> = Vec.with_capacity<u64>(nx)
+    for s in spans {
+        starts.push(total)
+        total += s.hi - s.lo
+    }
+    let from: Vec<u8> = Vec.filled<u8>(total, 0)
+    let above: Vec<f64> = Vec.filled<f64>(ny + 1, inf)
+    let row: Vec<f64> = Vec.filled<f64>(ny + 1, inf)
+    above[0] = 0.0
+    let above_span = Span { lo: 0, hi: 0 }
+    for i in 0..nx {
+        let s = spans[i]
+        let xi = x[i * dim..(i + 1) * dim]
+        let left: f64 = inf
+        let base = starts[i]
+        for j in s.lo..s.hi {
+            let dt = distance(xi, y[j * dim..(j + 1) * dim], norm)
+            let best = above[j + 1] + dt
+            let way: u8 = 0
+            let c = left + dt
+            if c < best {
+                best = c
+                way = 1
+            }
+            let d = above[j] + dt
+            if d < best {
+                best = d
+                way = 2
+            }
+            row[j + 1] = best
+            left = best
+            from[base + j - s.lo] = way
+        }
+        // The row before the last one becomes free: only the cells that were set need a reset.
+        if i == 0 { above[0] = inf } else {
+            for j in above_span.lo..above_span.hi { above[j + 1] = inf }
+        }
+        std.mem.swap(mut above, mut row)
+        above_span = s
+    }
+    let path: Vec<Step> = []
+    let i = nx
+    let j = ny
+    while i > 0 || j > 0 {
+        if i == 0 || j == 0 { return .None }
+        let s = spans[i - 1]
+        if j - 1 < s.lo || j - 1 >= s.hi { return .None }
+        path.push(Step { i: (i - 1).to_u32(), j: (j - 1).to_u32() })
+        let way = from[starts[i - 1] + j - 1 - s.lo]
+        if way != 1 { i = i - 1 }
+        if way != 0 { j = j - 1 }
+    }
+    let result = if nx == 0 && ny == 0 { 0.0 } else { above[ny] }
+    let ordered: Vec<Step> = Vec.with_capacity<Step>(path.len())
+    for k in 0..path.len() { ordered.push(path[path.len() - 1 - k]) }
+    .Some(Found { distance: result, path: move ordered })
+}
+
+fn full(x: [f64], y: [f64], dim: u64, norm: Norm) -> Option<Found> {
+    let spans: Vec<Span> = Vec.filled<Span>(x.len() / dim, Span { lo: 0, hi: y.len() / dim })
+    search(x, y, dim, spans, norm)
+}
+
+priv fn halve(x: [f64], dim: u64) -> Vec<f64> {
+    let half = x.len() / dim / 2
+    let out: Vec<f64> = Vec.with_capacity<f64>(half * dim)
+    for i in 0..half {
+        for k in 0..dim { out.push((x[2 * i * dim + k] + x[(2 * i + 1) * dim + k]) / 2.0) }
+    }
+    out
+}
+
+/// The cells near the coarse path, one range per row. `.None` if a row before the last one has none.
+priv fn widen(path: [Step], nx: u64, ny: u64, radius: u64) -> Option<Vec<Span>> {
+    let rows = path[path.len() - 1].i.to_u64() + 1
+    let low: Vec<u64> = Vec.filled<u64>(rows, std.u64.MAX)
+    let high: Vec<u64> = Vec.filled<u64>(rows, 0)
+    for p in path {
+        let i = p.i.to_u64()
+        let j = p.j.to_u64()
+        if j < low[i] { low[i] = j }
+        if j > high[i] { high[i] = j }
+    }
+    let spans: Vec<Span> = Vec.with_capacity<Span>(nx)
+    let start: u64 = 0
+    for i in 0..nx {
+        let c = i / 2
+        // Coarse rows whose neighborhood reaches row `c`.
+        let first = if c > radius { c - radius } else { 0 }
+        let last = std.num.min(c + radius, rows - 1)
+        if first > last {
+            if i + 1 < nx { return .None }
+            spans.push(Span { lo: ny, hi: ny })
+            continue
+        }
+        let l = low[first]
+        let from = if l > radius { 2 * (l - radius) } else { 0 }
+        let lo = std.num.max(from, start)
+        let hi = std.num.min(2 * (high[last] + radius) + 2, ny)
+        if lo >= hi {
+            if i + 1 < nx { return .None }
+            spans.push(Span { lo: ny, hi: ny })
+            continue
+        }
+        spans.push(Span { lo, hi })
+        start = lo
+    }
+    .Some(move spans)
+}
+
+fn fast(x: [f64], y: [f64], dim: u64, radius: u64, norm: Norm) -> Option<Found> {
+    let nx = x.len() / dim
+    let ny = y.len() / dim
+    if nx < radius + 2 || ny < radius + 2 { return full(x, y, dim, norm) }
+    let sx = halve(x, dim)
+    let sy = halve(y, dim)
+    let coarse = fast(sx, sy, dim, radius, norm)
+    let .Some(found) = coarse else { return .None }
+    let near = widen(found.path, nx, ny, radius)
+    let .Some(spans) = near else { return .None }
+    search(x, y, dim, spans, norm)
+}
+
+/// `radius` below 0 means the full search. Fills `cost` with the distance and `path` with pairs of indexes, and returns
+/// the number of pairs, or -1 where the original fails.
+@export("fastdtw_run")
+pub fn export_run(x: [f64], y: [f64], dim: u64, radius: i64, kind: u32, p: f64, mut cost: [f64], mut path: [u32]) -> i64 {
+    let norm = Norm { kind, p }
+    let result = if radius < 0 { full(x, y, dim, norm) } else { fast(x, y, dim, radius.to_u64(), norm) }
+    let .Some(found) = result else { return -1 }
+    cost[0] = found.distance
+    for k in 0..found.path.len() {
+        path[2 * k] = found.path[k].i
+        path[2 * k + 1] = found.path[k].j
+    }
+    found.path.len().to_i64()
+}
+
+test "example from the documentation" {
+    let x: [f64; 5] = [1.0, 2.0, 3.0, 4.0, 5.0]
+    let y: [f64; 3] = [2.0, 3.0, 4.0]
+    let .Some(r) = fast(x, y, 1, 1, Norm { kind: 0, p: 1.0 }) else { assert false; return }
+    assert r.distance == 2.0
+    assert r.path.len() == 5
+    assert r.path[1].i == 1 && r.path[1].j == 0
+    assert r.path[4].i == 4 && r.path[4].j == 2
+}
+
+test "equal series cost nothing and follow the diagonal" {
+    let x: Vec<f64> = []
+    for i in 0..97u64 { x.push((i * 31 % 17).to_f64()) }
+    let .Some(r) = fast(x, x, 1, 1, Norm { kind: 0, p: 1.0 }) else { assert false; return }
+    assert r.distance == 0.0
+    assert r.path.len() == 97
+}
+
+test "a wide radius gives the exact result" {
+    let x: Vec<f64> = []
+    let y: Vec<f64> = []
+    for i in 0..40u64 {
+        x.push((i * 7 % 11).to_f64())
+        y.push((i * 5 % 13).to_f64())
+    }
+    let norm = Norm { kind: 0, p: 1.0 }
+    let .Some(a) = fast(x, y, 1, 40, norm) else { assert false; return }
+    let .Some(b) = full(x, y, 1, norm) else { assert false; return }
+    let .Some(c) = fast(x, y, 1, 1, norm) else { assert false; return }
+    assert a.distance == b.distance
+    assert c.distance >= b.distance
+}
+
+test "one empty series has no path" {
+    let none: [f64; 0] = []
+    let x: [f64; 1] = [1.0]
+    assert full(x, none, 1, Norm { kind: 0, p: 1.0 }).is_none()
+}

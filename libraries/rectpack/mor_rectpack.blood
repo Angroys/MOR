@@ -1,0 +1,260 @@
+/// Packing rectangles into bins with the maximal rectangles method, after the Python library rectpack.
+namespace mor_rectpack
+
+@derive(Copy) pub struct Rect { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+priv fn contains(a: Rect, b: Rect) -> bool {
+    b.y >= a.y && b.x >= a.x && b.y + b.h <= a.y + a.h && b.x + b.w <= a.x + a.w
+}
+
+priv fn intersects(a: Rect, b: Rect) -> bool {
+    !(a.y >= b.y + b.h || a.y + a.h <= b.y || a.x >= b.x + b.w || a.x + a.w <= b.x)
+}
+
+priv fn equal(a: Rect, b: Rect) -> bool { a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h }
+
+priv const NONE: f64 = std.f64.INFINITY
+
+/// How well a rectangle of w x h fits into the free one `m`, or `NONE`. Lower is better.
+/// `algo`: 0 first fit, 1 bottom left, 2 best short side, 3 best area, 4 best long side.
+priv fn fitness(algo: u64, m: Rect, w: f64, h: f64) -> f64 {
+    if w > m.w || h > m.h { return NONE }
+    let a = m.w - w
+    let b = m.h - h
+    if algo == 2 { return if b < a { b } else { a } }
+    if algo == 3 { return m.w * m.h - w * h }
+    if algo == 4 { return if b > a { b } else { a } }
+    0.0
+}
+
+pub struct Bin { pub w: f64, pub h: f64, pub free: Vec<Rect>, pub used: Vec<(Rect, u64)> }
+
+@derive(Copy) priv struct Place { rect: Rect, fitness: f64 }
+
+/// Upright first, then turned. The first of equally good places wins.
+priv fn select(bin: Bin, algo: u64, turn: bool, w: f64, h: f64) -> Option<Place> {
+    let best = NONE
+    let found: Option<Place> = .None
+    for side in 0..(if turn { 2u64 } else { 1u64 }) {
+        let a = if side == 0 { w } else { h }
+        let b = if side == 0 { h } else { w }
+        for m in bin.free {
+            let fit = fitness(algo, m, a, b)
+            if fit == NONE { continue }
+            let key = if algo == 1 { m.y + b } else { fit }
+            if key < best {
+                best = key
+                found = .Some(Place { rect: Rect { x: m.x, y: m.y, w: a, h: b }, fitness: fit })
+            }
+        }
+    }
+    found
+}
+
+/// Takes the rectangle `r` out of the free space.
+priv fn occupy(mut bin: Bin, r: Rect) {
+    let next: Vec<Rect> = []
+    for m in bin.free {
+        if !intersects(m, r) {
+            next.push(m)
+            continue
+        }
+        let right = r.x + r.w
+        let top = r.y + r.h
+        if r.x > m.x { next.push(Rect { x: m.x, y: m.y, w: r.x - m.x, h: m.h }) }
+        if right < m.x + m.w { next.push(Rect { x: right, y: m.y, w: m.x + m.w - right, h: m.h }) }
+        if top < m.y + m.h { next.push(Rect { x: m.x, y: top, w: m.w, h: m.y + m.h - top }) }
+        if r.y > m.y { next.push(Rect { x: m.x, y: m.y, w: m.w, h: r.y - m.y }) }
+    }
+    // Drops every rectangle inside another one. Of two equal ones both go, as in the original.
+    let gone: Vec<bool> = Vec.filled<bool>(next.len(), false)
+    for i in 0..next.len() {
+        for j in i + 1..next.len() {
+            if contains(next[i], next[j]) {
+                gone[j] = true
+                if equal(next[i], next[j]) { gone[i] = true }
+            } else if contains(next[j], next[i]) {
+                gone[i] = true
+            }
+        }
+    }
+    bin.free.clear()
+    for i in 0..next.len() { if !gone[i] { bin.free.push(next[i]) } }
+}
+
+priv fn add(mut bin: Bin, algo: u64, turn: bool, w: f64, h: f64, item: u64) -> bool {
+    let .Some(place) = select(bin, algo, turn, w, h) else { return false }
+    occupy(mut bin, place.rect)
+    bin.used.push((place.rect, item))
+    true
+}
+
+@derive(Copy) priv struct Stock { w: f64, h: f64, count: f64, gone: bool }
+
+priv fn fits_inside(s: Stock, turn: bool, w: f64, h: f64) -> bool {
+    if turn && (w > s.w || h > s.h) { h <= s.w && w <= s.h } else { w <= s.w && h <= s.h }
+}
+
+/// Opens the first kind of bin that is left and large enough.
+priv fn open_bin(mut stock: Vec<Stock>, mut bins: Vec<Bin>, turn: bool, w: f64, h: f64) -> bool {
+    for k in 0..stock.len() {
+        let s = stock[k]
+        if s.gone || !fits_inside(s, turn, w, h) || !(s.count > 0.0) { continue }
+        stock[k].count = s.count - 1.0
+        if s.count - 1.0 < 1.0 { stock[k].gone = true }
+        bins.push(Bin { w: s.w, h: s.h, free: [Rect { x: 0.0, y: 0.0, w: s.w, h: s.h }], used: [] })
+        return true
+    }
+    false
+}
+
+@derive(Copy) priv struct Item { w: f64, h: f64, a: f64, b: f64, index: u64 }
+
+priv fn low(x: f64, y: f64) -> f64 { if y < x { y } else { x } }
+priv fn high(x: f64, y: f64) -> f64 { if y > x { y } else { x } }
+
+/// `sort`: 0 none, 1 area, 2 perimeter, 3 difference, 4 short side, 5 long side, 6 ratio. Largest first.
+priv fn sorted(sizes: [f64], sort: u64) -> Vec<Item> {
+    let items: Vec<Item> = []
+    for i in 0..sizes.len() / 2 {
+        let w = sizes[2 * i]
+        let h = sizes[2 * i + 1]
+        let a: f64 = 0.0
+        let b: f64 = 0.0
+        if sort == 1 { a = w * h }
+        if sort == 2 { a = w + h }
+        if sort == 3 { a = (w - h).abs() }
+        if sort == 4 { a = low(w, h); b = high(w, h) }
+        if sort == 5 { a = high(w, h); b = low(w, h) }
+        if sort == 6 { a = w / h }
+        items.push(Item { w, h, a, b, index: i })
+    }
+    std.slice.sort_unstable_by(mut items) { (p: Item, q: Item) -> Ordering =>
+        if p.a > q.a {
+            .Less
+        } else if p.a < q.a {
+            .Greater
+        } else if p.b > q.b {
+            .Less
+        } else if p.b < q.b {
+            .Greater
+        } else {
+            p.index.cmp(q.index)
+        }
+    }
+    items
+}
+
+/// `sizes` holds width and height of each rectangle, `stock` width, height and count of each kind of bin. All sizes are
+/// above 0. `mode`: 0 next fit, 1 first fit, 2 best fit.
+fn pack(sizes: [f64], stock: [f64], mode: u64, algo: u64, sort: u64, turn: bool) -> Vec<Bin> {
+    let kinds: Vec<Stock> = []
+    for k in 0..stock.len() / 3 {
+        kinds.push(Stock { w: stock[3 * k], h: stock[3 * k + 1], count: stock[3 * k + 2], gone: false })
+    }
+    let bins: Vec<Bin> = []
+    let current: u64 = 0 // bins before this one are closed, with next fit
+    for item in sorted(sizes, sort) {
+        if mode == 0 {
+            while true {
+                if current == bins.len() && !open_bin(mut kinds, mut bins, turn, item.w, item.h) { break }
+                if add(mut bins[current], algo, turn, item.w, item.h, item.index) { break }
+                current += 1
+            }
+            continue
+        }
+        let chosen = bins.len()
+        let best = NONE
+        for b in 0..bins.len() {
+            if select(bins[b], algo, turn, item.w, item.h) is .Some(place) {
+                if mode == 1 {
+                    chosen = b
+                    break
+                }
+                if place.fitness < best {
+                    best = place.fitness
+                    chosen = b
+                }
+            }
+        }
+        if chosen < bins.len() {
+            let _ = add(mut bins[chosen], algo, turn, item.w, item.h, item.index)
+        } else {
+            while open_bin(mut kinds, mut bins, turn, item.w, item.h) {
+                let last = bins.len() - 1
+                if add(mut bins[last], algo, turn, item.w, item.h, item.index) { break }
+            }
+        }
+    }
+    bins
+}
+
+/// `out` gets six numbers for each rectangle placed: bin, x, y, width, height and which one it is. `sizes_out` gets the
+/// width and height of each bin used. Returns the number of rectangles, and the number of bins times 2^32.
+@export("rectpack_pack")
+pub fn export_pack(
+    sizes: [f64], stock: [f64], mode: u64, algo: u64, sort: u64, turn: bool, mut out: [f64], mut sizes_out: [f64],
+) -> i64 {
+    let bins = pack(sizes, stock, mode, algo, sort, turn)
+    let n: u64 = 0
+    for b in 0..bins.len() {
+        if 2 * b + 1 < sizes_out.len() {
+            sizes_out[2 * b] = bins[b].w
+            sizes_out[2 * b + 1] = bins[b].h
+        }
+        for (r, item) in bins[b].used {
+            out[6 * n] = b.to_f64()
+            out[6 * n + 1] = r.x
+            out[6 * n + 2] = r.y
+            out[6 * n + 3] = r.w
+            out[6 * n + 4] = r.h
+            out[6 * n + 5] = item.to_f64()
+            n += 1
+        }
+    }
+    (n + (bins.len() << 32)).to_i64()
+}
+
+test "four squares fill a bin" {
+    let sizes: [f64; 8] = [5.0; 8]
+    let bins = pack(sizes, [10.0, 10.0, 3.0], 2, 2, 1, true)
+    assert bins.len() == 1
+    assert bins[0].used.len() == 4
+    assert bins[0].free.len() == 0
+}
+
+test "turned only if allowed" {
+    let sizes: [f64; 2] = [8.0, 2.0]
+    assert pack(sizes, [3.0, 9.0, 1.0], 0, 2, 0, false).len() == 0
+    let bins = pack(sizes, [3.0, 9.0, 1.0], 0, 2, 0, true)
+    assert bins[0].used[0].0.w == 2.0
+}
+
+test "rectangles never overlap" {
+    let sizes: Vec<f64> = []
+    for i in 0..60u64 {
+        sizes.push((1 + i * 7 % 13).to_f64())
+        sizes.push((1 + i * 5 % 11).to_f64())
+    }
+    for mode in 0..3u64 {
+        for algo in 0..5u64 {
+            let bins = pack(sizes, [30.0, 30.0, 99.0], mode, algo, 1, true)
+            let placed: u64 = 0
+            for bin in bins {
+                placed += bin.used.len()
+                for i in 0..bin.used.len() {
+                    assert contains(Rect { x: 0.0, y: 0.0, w: 30.0, h: 30.0 }, bin.used[i].0)
+                    for j in 0..i { assert !intersects(bin.used[i].0, bin.used[j].0) }
+                }
+            }
+            assert placed == 60
+        }
+    }
+}
+
+test "leaves out what fits nowhere" {
+    let sizes: [f64; 4] = [50.0, 50.0, 2.0, 2.0]
+    let bins = pack(sizes, [10.0, 10.0, 1.0], 1, 0, 0, true)
+    assert bins.len() == 1
+    assert bins[0].used.len() == 1
+}

@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.35043414285714286,
+    "high": 304.63362356441246,
+    "low": 282.1392061727882,
+    "original_ms": 100.745245,
+    "speedup": 287.4869559758324,
+    "task": "Polygon with 200 corners"
+   },
+   {
+    "blood_ms": 0.007979054739652871,
+    "high": 3.584227359585591,
+    "low": 3.0275437390234594,
+    "original_ms": 0.025623087108013937,
+    "speedup": 3.211293560962419,
+    "task": "Polygon with 5 corners"
+   },
+   {
+    "blood_ms": 0.21849064999999998,
+    "high": 1.4837353707929049,
+    "low": 1.2658254459907994,
+    "original_ms": 0.2957155185185185,
+    "speedup": 1.3534470171539081,
+    "task": "Area of 198 triangles"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.0.0"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 324,
+  "failed": 0,
+  "refused": 1
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 324,
+  "failed": 0,
+  "refused": 1
+ }
+}

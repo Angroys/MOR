@@ -1,0 +1,336 @@
+/// Sizes, lengths and time spans for people, after the Python library humanfriendly.
+namespace mor_humanfriendly
+
+priv fn put(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+priv fn number(text: [u8]) -> f64 { std.num.parse_f64(std.text.from_utf8_lossy(text)) ?? 0.0 }
+
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// Two decimals, without zeros at the end unless `keep` is set.
+fn round(x: f64, keep: bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_str(std.text.fmt_f64_fixed_ties_even(x, 2))
+    if !keep {
+        while out.len() > 0 && out[out.len() - 1] == '0' { out.truncate(out.len() - 1) }
+        if out.len() > 0 && out[out.len() - 1] == '.' { out.truncate(out.len() - 1) }
+    }
+    out
+}
+
+priv fn counted(mut out: Vec<u8>, count: [u8], one: str, many: str) {
+    out.push_bytes(count)
+    out.push(' ')
+    out.push_str(if number(count) == 1.0 { one } else { many })
+}
+
+/// `text` is the number as Python prints it. `digits` and `bits` tell the exact size of a whole number, 0 otherwise.
+fn size(x: f64, text: [u8], digits: u64, bits: u64, binary: bool, keep: bool) -> Vec<u8> {
+    let letters: [u8; 8] = b"KMGTPEZY"
+    let out: Vec<u8> = []
+    let k: u64 = 8
+    while k > 0 {
+        let divider: f64 = if binary { 1024.0f64.pow(k.to_f64()) } else { 1000.0f64.pow(k.to_f64()) }
+        // 10 to the power of 24 is not a float: the nearest one is a little smaller.
+        let enough = if digits > 0 { if binary { bits > 10 * k } else { digits > 3 * k } }
+            else { if !binary && k == 8 { x > divider } else { x >= divider } }
+        if enough {
+            out.push_bytes(round(x / divider, keep))
+            out.push(' ')
+            out.push(letters[k - 1])
+            out.push_str(if binary { "iB" } else { "B" })
+            return out
+        }
+        k -= 1
+    }
+    counted(mut out, text, "byte", "bytes")
+    out
+}
+
+fn length(x: f64, text: [u8], keep: bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for (divider, one, many) in [(1000.0f64, "km", "km"), (1.0f64, "metre", "metres"), (0.01f64, "cm", "cm"), (0.001f64, "mm", "mm"), (0.000000001f64, "nm", "nm")] {
+        if x >= divider {
+            counted(mut out, round(x / divider, keep), one, many)
+            return out
+        }
+    }
+    counted(mut out, text, "metre", "metres")
+    out
+}
+
+/// A decimal number: whole seconds and the digits after the point. `.None` if it is over 18 digits.
+priv fn decimal(text: [u8]) -> Option<(u64, Vec<u8>)> {
+    let digits: Vec<u8> = []
+    let point: i64 = -1
+    let i: u64 = 0
+    while i < text.len() && (digit(text[i]) || text[i] == '.') {
+        if text[i] == '.' { point = digits.len().to_i64() } else { digits.push(text[i]) }
+        i += 1
+    }
+    if point < 0 { point = digits.len().to_i64() }
+    if i < text.len() {
+        if text[i] != 'e' { return .None }
+        let exponent = std.num.parse_i64(std.text.from_utf8_lossy(text[i + (if text[i + 1] == '+' { 2u64 } else { 1u64 })..text.len()])) ?? 999
+        if exponent > 18 || exponent < -30 { return .None }
+        point += exponent
+    }
+    if point < 0 {
+        let longer: Vec<u8> = Vec.filled<u8>((0 - point).to_u64(), '0')
+        longer.push_bytes(digits)
+        digits = longer
+        point = 0
+    }
+    while digits.len().to_i64() < point { digits.push('0') }
+    let whole: u64 = 0
+    for k in 0..point.to_u64() {
+        if whole > 99999999999999999 { return .None }
+        whole = whole * 10 + (digits[k] - '0').to_u64()
+    }
+    .Some((whole, digits[point.to_u64()..digits.len()].to_vec()))
+}
+
+/// `text` is a number that is not negative.
+fn span(text: [u8], detailed: bool, most: u64) -> Option<Vec<u8>> {
+    let .Some((whole, rest)) = decimal(text) else { return .None }
+    let parts: Vec<Vec<u8>> = []
+    for (seconds, one, many) in [(31449600u64, "year", "years"), (604800u64, "week", "weeks"), (86400u64, "day", "days"), (3600u64, "hour", "hours"), (60u64, "minute", "minutes"), (1u64, "second", "seconds")] {
+        let count: Vec<u8> = []
+        if seconds > 1 || detailed {
+            count.push_u64(whole / seconds)
+            whole = whole % seconds
+        } else {
+            let exact: Vec<u8> = []
+            exact.push_u64(whole)
+            exact.push('.')
+            exact.push_bytes(rest)
+            exact.push('0')
+            count = round(number(exact), false)
+        }
+        if count != b"0" {
+            let part: Vec<u8> = []
+            counted(mut part, count, one, many)
+            parts.push(part)
+        }
+    }
+    if detailed {
+        while rest.len() < 9 { rest.push('0') }
+        for (from, one, many) in [(0u64, "millisecond", "milliseconds"), (3u64, "microsecond", "microseconds"), (6u64, "nanosecond", "nanoseconds")] {
+            let exact = rest[from..from + 3].to_vec()
+            if from == 6 {
+                exact.push('.')
+                exact.push_bytes(rest[9..rest.len()])
+                exact.push('0')
+            }
+            let count = round(number(exact), false)
+            if count != b"0" {
+                let part: Vec<u8> = []
+                counted(mut part, count, one, many)
+                parts.push(part)
+            }
+        }
+    }
+    let n = if detailed || parts.len() == 1 { parts.len() } else { std.num.min(parts.len(), most) }
+    let out: Vec<u8> = []
+    for i in 0..n {
+        if i > 0 { out.push_str(if i + 1 == n { " and " } else { ", " }) }
+        out.push_bytes(parts[i])
+    }
+    .Some(out)
+}
+
+/// Groups the thousands of a number as Python prints it, and keeps `decimals` digits after the point.
+fn grouped(text: [u8], decimals: u64) -> Vec<u8> {
+    let from: u64 = if text.len() > 0 && text[0] == '-' { 1 } else { 0 }
+    let point = std.bytes.find_byte(text, 0, text.len(), '.')
+    let out: Vec<u8> = []
+    if from == 1 { out.push('-') }
+    for i in from..point {
+        if i > from && (point - i) % 3 == 0 { out.push(',') }
+        out.push(text[i])
+    }
+    if point < text.len() {
+        let end = std.num.min(text.len(), point + 1 + decimals)
+        while end > point + 1 && text[end - 1] == '0' { end -= 1 }
+        if end > point + 1 { out.push_bytes(text[point..end]) }
+    }
+    out
+}
+
+priv fn space(c: u8) -> bool { c == ' ' || (c >= 9 && c <= 13) || (c >= 28 && c <= 31) }
+
+priv fn trim(t: [u8]) -> [u8] {
+    let a: u64 = 0
+    let b = t.len()
+    while a < b && space(t[a]) { a += 1 }
+    while b > a && space(t[b - 1]) { b -= 1 }
+    t[a..b]
+}
+
+/// A number, whether it has a point, and the unit after it in lower case.
+struct Amount { value: Vec<u8>, float: bool, unit: Vec<u8> }
+
+/// `.None` if the text is not one number and at most one word.
+fn amount(text: [u8]) -> Option<Amount> {
+    let t = trim(text)
+    let i: u64 = 0
+    while i < t.len() && digit(t[i]) { i += 1 }
+    if i == 0 { return .None }
+    let float = i + 1 < t.len() && t[i] == '.' && digit(t[i + 1])
+    if float {
+        i += 1
+        while i < t.len() && digit(t[i]) { i += 1 }
+    }
+    let a = Amount { value: t[0..i].to_vec(), float, unit: [] }
+    for c in trim(t[i..t.len()]) {
+        if digit(c) { return .None }
+        a.unit.push(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    .Some(a)
+}
+
+/// Multiplies a number in decimal digits.
+priv fn times(digits: [u8], factor: u64) -> Vec<u8> {
+    let out = digits.to_vec()
+    let carry: u64 = 0
+    for k in 0..out.len() {
+        let i = out.len() - 1 - k
+        let x = (out[i] - '0').to_u64() * factor + carry
+        out[i] = '0' + (x % 10).to_u8()
+        carry = x / 10
+    }
+    let front: Vec<u8> = []
+    if carry > 0 { front.push_u64(carry) }
+    front.push_bytes(out)
+    front
+}
+
+/// The number of bytes as decimal digits, or in `float` with an empty result.
+fn parse_size(text: [u8], binary: bool, mut float: f64) -> Option<Vec<u8>> {
+    let .Some(a) = amount(text) else { return .None }
+    let unit = a.unit.clone()
+    let power: u64 = 0
+    let base: u64 = 1
+    if unit.len() > 0 && unit[0] != 'b' {
+        while unit.len() > 0 && unit[unit.len() - 1] == 's' { unit.truncate(unit.len() - 1) }
+        if unit.len() == 0 { return .None }
+        let binaries: [str; 8] = ["kibibyte", "mebibyte", "gibibyte", "tebibyte", "pebibyte", "exbibyte", "zebibyte", "yobibyte"]
+        for k in 0..8u64 {
+            if power == 0 && unit[0] == binaries[k].byte(0) {
+                power = k + 1
+                let short = unit.len() == 3 && unit[1] == 'i' && unit[2] == 'b'
+                base = if short || unit == std.bytes.of_str(binaries[k]) || binary { 1024 } else { 1000 }
+            }
+        }
+        if power == 0 { return .None }
+    }
+    if a.float {
+        float = number(a.value) * base.to_f64().pow(power.to_f64())
+        return .Some([])
+    }
+    let digits = a.value.clone()
+    for _ in 0..power { digits = times(digits, base) }
+    .Some(digits)
+}
+
+/// The number of metres. A whole result is in `whole`, which returns `true`.
+fn parse_length(text: [u8], mut float: f64, mut whole: i64) -> Option<bool> {
+    let .Some(a) = amount(text) else { return .None }
+    let factor: f64 = 1.0
+    if a.unit.len() > 0 {
+        let u: [u8] = a.unit
+        let second: u8 = if u.len() > 1 { u[1] } else { 0 }
+        if u[0] == 'n' && second == 'm' { factor = 0.000000001 }
+        else if u[0] == 'm' && second == 'm' { factor = 0.001 }
+        else if u[0] == 'c' && second == 'm' { factor = 0.01 }
+        else if u[0] == 'm' { factor = 1.0 }
+        else if u[0] == 'k' && second == 'm' { factor = 1000.0 }
+        else { return .None }
+    }
+    float = number(a.value) * factor
+    if a.float || factor < 1.0 { return .Some(false) }
+    whole = (std.num.parse_i64(std.text.from_utf8_lossy(a.value)) ?? 0) * factor.to_i64()
+    .Some(true)
+}
+
+fn parse_span(text: [u8]) -> Option<f64> {
+    let .Some(a) = amount(text) else { return .None }
+    let x = number(a.value)
+    if a.unit.len() == 0 { return .Some(x) }
+    let unit = std.text.from_utf8_lossy(a.unit)
+    for (factor, names) in [
+        (0.000000001f64, "nanosecond nanoseconds ns"), (0.000001f64, "microsecond microseconds us"), (0.001f64, "millisecond milliseconds ms"),
+        (1.0f64, "second seconds s sec secs"), (60.0f64, "minute minutes m min mins"), (3600.0f64, "hour hours h"),
+        (86400.0f64, "day days d"), (604800.0f64, "week weeks w"), (31449600.0f64, "year years y"),
+    ] {
+        for name in names.split(" ") { if name == unit { return .Some(x * factor) } }
+    }
+    .None
+}
+
+@export("humanfriendly_size")
+pub fn export_size(x: f64, text: [u8], digits: u64, bits: u64, binary: bool, keep: bool, mut out: [u8]) -> i64 {
+    put(size(x, text, digits, bits, binary, keep), mut out)
+}
+
+@export("humanfriendly_length")
+pub fn export_length(x: f64, text: [u8], keep: bool, mut out: [u8]) -> i64 { put(length(x, text, keep), mut out) }
+
+@export("humanfriendly_round")
+pub fn export_round(x: f64, keep: bool, mut out: [u8]) -> i64 { put(round(x, keep), mut out) }
+
+/// One more than the length, because the text can be empty.
+@export("humanfriendly_span")
+pub fn export_span(text: [u8], detailed: bool, most: u64, mut out: [u8]) -> i64 {
+    match span(text, detailed, most) { .Some(v) => put(v, mut out) + 1, .None => -2 }
+}
+
+@export("humanfriendly_number")
+pub fn export_number(text: [u8], decimals: u64, mut out: [u8]) -> i64 { put(grouped(text, decimals), mut out) }
+
+/// The length of the digits in `out`, plus one. Without digits the result is in `float`.
+@export("humanfriendly_parse_size")
+pub fn export_parse_size(text: [u8], binary: bool, mut float: [f64], mut out: [u8]) -> i64 {
+    match parse_size(text, binary, mut float[0]) { .Some(v) => put(v, mut out) + 1, .None => -1 }
+}
+
+/// 1 for a float, 2 for a whole number.
+@export("humanfriendly_parse_length")
+pub fn export_parse_length(text: [u8], mut float: [f64], mut whole: [i64]) -> i64 {
+    match parse_length(text, mut float[0], mut whole[0]) { .Some(w) => if w { 2 } else { 1 }, .None => -1 }
+}
+
+@export("humanfriendly_parse_span")
+pub fn export_parse_span(text: [u8], mut float: [f64]) -> i64 {
+    let .Some(x) = parse_span(text) else { return -1 }
+    float[0] = x
+    1
+}
+
+test "sizes" {
+    assert size(1000000.0, b"1000000", 7, 20, false, false) == b"1 MB"
+    assert size(1536.0, b"1536", 4, 11, true, false) == b"1.5 KiB"
+    assert size(1.0, b"1", 1, 1, false, false) == b"1 byte"
+    let f: f64 = 0.0
+    let .Some(v) = parse_size(b"5 KiB", false, mut f) else { assert false; return }
+    assert v == b"5120"
+    assert parse_size(b"5 q", false, mut f).is_none()
+}
+
+test "time spans" {
+    let .Some(long) = span(b"93784.5", false, 3) else { assert false; return }
+    assert long == b"1 day, 2 hours and 3 minutes"
+    let .Some(short) = span(b"0.0015", true, 3) else { assert false; return }
+    assert short == b"1 millisecond and 500 microseconds"
+    assert (parse_span(b"5 min") ?? 0.0) == 300.0
+    assert parse_span(b"5 parsecs").is_none()
+}
+
+test "numbers and lengths" {
+    assert grouped(b"6000000.0", 2) == b"6,000,000"
+    assert grouped(b"-1234.567", 2) == b"-1,234.56"
+    assert length(1500.0, b"1500", false) == b"1.5 km"
+}

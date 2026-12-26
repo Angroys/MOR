@@ -1,0 +1,306 @@
+/// Gitignore patterns, after `GitIgnoreSpec` of the Python library pathspec.
+namespace mor_pathspec
+
+/// One step of a pattern. The original builds a regular expression from the same parts, and the order in which the
+/// choices are tried is that of the regular expression.
+enum Step {
+    Lit { c: u32 }
+    /// `[^/]`
+    One
+    /// `[^/]*`, or `[^/]+` for a whole segment
+    Many { least: u64 }
+    /// `[...]`, also `/` if it is negated
+    Set { negated: bool, ranges: Vec<(u32, u32)> }
+    /// `(?:.+/)?` at the start
+    Leading
+    /// `(?:/.+)?`
+    Middle
+    /// `/` that marks a directory, at the end
+    Dir
+    /// The same, or the end of the path
+    DirOrEnd
+}
+
+struct Pattern { include: bool, search: bool, steps: Vec<Step> }
+
+struct Invalid { at: u64 }
+
+priv fn space(c: u32) -> bool {
+    c == ' ' || (c >= 9 && c <= 13) || (c >= 28 && c <= 31) || c == 0x85 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a)
+        || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+priv fn decode(t: [u8], mut out: Vec<u32>) {
+    out.clear()
+    let i: u64 = 0
+    while i < t.len() {
+        let b = t[i].to_u32()
+        if b < 0x80 {
+            out.push(b)
+            i += 1
+        } else if b < 0xe0 {
+            out.push(((b & 31) << 6) | (t[i + 1].to_u32() & 63))
+            i += 2
+        } else if b < 0xf0 {
+            out.push(((b & 15) << 12) | ((t[i + 1].to_u32() & 63) << 6) | (t[i + 2].to_u32() & 63))
+            i += 3
+        } else {
+            out.push(((b & 7) << 18) | ((t[i + 1].to_u32() & 63) << 12) | ((t[i + 2].to_u32() & 63) << 6) | (t[i + 3].to_u32() & 63))
+            i += 4
+        }
+    }
+}
+
+/// Adds the steps of a segment. Returns `false` for a bracket without an end, which makes Git ignore the pattern.
+priv fn segment(s: [u32], mut steps: Vec<Step>) -> bool fails { Invalid } {
+    let i: u64 = 0
+    let end = s.len()
+    while i < end {
+        let c = s[i]
+        i += 1
+        if c == '\\' {
+            if i == end { fail Invalid { at: i } }
+            steps.push(.Lit { c: s[i] })
+            i += 1
+        } else if c == '*' { steps.push(.Many { least: 0 }) }
+        else if c == '?' { steps.push(.One) }
+        else if c == '[' {
+            let negated = i < end && (s[i] == '!' || s[i] == '^')
+            if negated { i += 1 }
+            let j = i
+            if j < end && s[j] == ']' { j += 1 }
+            while j < end && s[j] != ']' { j += 1 }
+            if j >= end { return false }
+            let ranges: Vec<(u32, u32)> = []
+            while i < j {
+                if i + 2 < j && s[i + 1] == '-' {
+                    if s[i + 2] < s[i] { fail Invalid { at: i } }
+                    ranges.push((s[i], s[i + 2]))
+                    i += 3
+                } else {
+                    ranges.push((s[i], s[i]))
+                    i += 1
+                }
+            }
+            steps.push(.Set { negated, ranges })
+            i = j + 1
+        } else { steps.push(.Lit { c }) }
+    }
+    true
+}
+
+priv fn stars(s: [u32]) -> bool { s.len() == 2 && s[0] == '*' && s[1] == '*' }
+
+/// `.None` for a line that does nothing, such as a comment.
+fn compile(line: [u32]) -> Option<Pattern> fails { Invalid } {
+    let end = line.len()
+    if !(end >= 2 && line[end - 1] == ' ' && line[end - 2] == '\\') {
+        while end > 0 && space(line[end - 1]) { end -= 1 }
+    }
+    if end == 0 || line[0] == '#' || (end == 1 && line[0] == '/') { return .None }
+    let include = line[0] != '!'
+    let from: u64 = if include { 0 } else { 1 }
+    let parts: Vec<(u64, u64)> = []
+    let start = from
+    for i in from..end + 1 {
+        if i == end || line[i] == '/' {
+            parts.push((start, i))
+            start = i + 1
+        }
+    }
+    let directory = parts[parts.len() - 1].0 == end
+    // Segments, where an empty one at the end stands for `**`.
+    let segments: Vec<(u64, u64)> = []
+    let marks: Vec<bool> = []
+    let first: u64 = 0
+    if parts[0].0 == parts[0].1 { first = 1 }
+    else if (parts.len() == 1 || (parts.len() == 2 && directory)) && !stars(line[parts[0].0..parts[0].1]) {
+        segments.push((0, 0))
+        marks.push(true)
+    }
+    if first == parts.len() { fail Invalid { at: 0 } }
+    for k in first..parts.len() {
+        let (a, b) = parts[k]
+        let any = stars(line[a..b]) || (k + 1 == parts.len() && a == b)
+        if any && marks.len() > 0 && marks[marks.len() - 1] { continue }
+        segments.push((a, b))
+        marks.push(any)
+    }
+    let n = segments.len()
+    let single = n > 1 && marks[0] && segments[1].1 == segments[1].0 + 1 && line[segments[1].0] == '*'
+    let steps: Vec<Step> = []
+    if n == 1 && marks[0] {
+        if directory { steps.push(.Dir) }
+        return .Some(Pattern { include, search: true, steps })
+    }
+    if n == 2 && single { return .Some(Pattern { include, search: true, steps }) }
+    if n == 3 && single && marks[2] {
+        steps.push(if directory { Step.Dir } else { Step.Lit { c: '/' } })
+        return .Some(Pattern { include, search: true, steps })
+    }
+    let slash = false
+    for k in 0..n {
+        let last = k + 1 == n
+        if marks[k] {
+            if k == 0 { steps.push(.Leading) } else if !last {
+                steps.push(.Middle)
+                slash = true
+            } else if directory { steps.push(.Dir) } else { steps.push(.Lit { c: '/' }) }
+        } else {
+            if slash { steps.push(.Lit { c: '/' }) }
+            let s = line[segments[k].0..segments[k].1]
+            if s.len() == 1 && s[0] == '*' { steps.push(.Many { least: 1 }) }
+            else if !segment(s, mut steps)? { return .None }
+            if last { steps.push(.DirOrEnd) }
+            slash = true
+        }
+    }
+    .Some(Pattern { include, search: false, steps })
+}
+
+/// 0 for no match, 1 for a match of a directory above the path, 2 for the path itself.
+priv fn run(steps: [Step], at: u64, path: [u32], from: u64) -> u8 {
+    let i = from
+    for k in at..steps.len() {
+        match steps[k] {
+            .Lit { c } => {
+                if i >= path.len() || path[i] != c { return 0 }
+                i += 1
+            }
+            .One => {
+                if i >= path.len() || path[i] == '/' { return 0 }
+                i += 1
+            }
+            .Set { negated, ranges } => {
+                if i >= path.len() { return 0 }
+                let found = false
+                for (a, b) in ranges { if path[i] >= a && path[i] <= b { found = true } }
+                if found == negated { return 0 }
+                i += 1
+            }
+            .Many { least } => {
+                let e = i
+                while e < path.len() && path[e] != '/' { e += 1 }
+                while e >= i + least {
+                    let r = run(steps, k + 1, path, e)
+                    if r > 0 { return r }
+                    if e == 0 { return 0 }
+                    e -= 1
+                }
+                return 0
+            }
+            .Leading => {
+                let e = path.len()
+                while e > 1 {
+                    e -= 1
+                    if path[e] == '/' {
+                        let r = run(steps, k + 1, path, e + 1)
+                        if r > 0 { return r }
+                    }
+                }
+            }
+            .Middle => {
+                if i < path.len() && path[i] == '/' {
+                    let e = path.len()
+                    while e >= i + 2 {
+                        let r = run(steps, k + 1, path, e)
+                        if r > 0 { return r }
+                        e -= 1
+                    }
+                }
+            }
+            .Dir => { return if i < path.len() && path[i] == '/' { 1 } else { 0 } }
+            .DirOrEnd => { return if i == path.len() { 2 } else if path[i] == '/' { 1 } else { 0 } }
+        }
+    }
+    2
+}
+
+priv fn Pattern.match(p: Pattern, path: [u32]) -> u8 {
+    if !p.search { return run(p.steps, 0, path, 0) }
+    // `.` or `/` anywhere in the path.
+    if p.steps.len() == 0 { return if path.len() > 0 { 2 } else { 0 } }
+    for i in 0..path.len() {
+        let r = run(p.steps, 0, path, i)
+        if r > 0 { return r }
+    }
+    0
+}
+
+/// Whether the patterns ignore the path. The last match counts, but a match of the path itself wins over a directory.
+fn ignored(patterns: Vec<Pattern>, path: [u32]) -> bool {
+    let result = false
+    let best: u8 = 0
+    let k = patterns.len()
+    while k > 0 && best < 2 {
+        k -= 1
+        let r = patterns[k].match(path)
+        if r > best {
+            best = r
+            result = patterns[k].include
+        }
+    }
+    result
+}
+
+fn compile_all(text: [u8]) -> Vec<Pattern> fails { Invalid } {
+    let patterns: Vec<Pattern> = []
+    let line: Vec<u32> = []
+    let at: u64 = 0
+    while at <= text.len() {
+        let end = std.bytes.find_byte(text, at, text.len(), 0)
+        decode(text[at..end], mut line)
+        if compile(line)? is .Some(p) { patterns.push(p.clone()) }
+        at = end + 1
+    }
+    patterns
+}
+
+priv fn match_all(patterns: [u8], paths: [u8], mut out: [u8]) -> i64 {
+    let compiled = match try compile_all(patterns) { .Ok(v) => v, .Err(_) => return -1 }
+    let path: Vec<u32> = []
+    let count: u64 = 0
+    let at: u64 = 0
+    while at <= paths.len() {
+        let end = std.bytes.find_byte(paths, at, paths.len(), 0)
+        decode(paths[at..end], mut path)
+        if count < out.len() { out[count] = if ignored(compiled, path) { 1 } else { 0 } }
+        count += 1
+        at = end + 1
+    }
+    count.to_i64()
+}
+
+/// Matches paths against patterns, both with a zero byte between them. Writes 1 or 0 for each path.
+/// Returns the number of paths, or -1 if a pattern is not valid.
+@export("pathspec_match")
+pub fn export_match(patterns: [u8], paths: [u8], mut out: [u8]) -> i64 { match_all(patterns, paths, mut out) }
+
+priv fn check(patterns: [u8], path: [u8]) -> bool {
+    let out: [u8; 1] = [0]
+    match_all(patterns, path, mut out) == 1 && out[0] == 1
+}
+
+test "simple patterns" {
+    assert check(b"*.py", b"a/b.py")
+    assert !check(b"*.py", b"a/b.pyc")
+    assert check(b"build/", b"src/build/x.o")
+    assert !check(b"build/", b"src/build")
+    assert check(b"/top", b"top") && !check(b"/top", b"a/top")
+    assert check(b"a/**/z", b"a/z") && check(b"a/**/z", b"a/b/c/z")
+    assert check(b"[!a-c]x", b"dx") && !check(b"[!a-c]x", b"bx")
+}
+
+test "later patterns win" {
+    assert !check(b"*.log\0!keep.log", b"keep.log")
+    assert check(b"!keep.log\0*.log", b"keep.log")
+}
+
+test "comments, open brackets and bad patterns" {
+    assert !check(b"#a", b"#a")
+    assert check(b"\\#a", b"#a")
+    assert !check(b"[a", b"[a")
+    let out: [u8; 1] = [0]
+    assert match_all(b"a\\", b"a", mut out) == -1
+    assert match_all(b"!", b"a", mut out) == -1
+}

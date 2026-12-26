@@ -1,0 +1,4 @@
+Package {
+    name: "mor_area"
+    ffi: Ffi { symbols: ["area_*"] }
+}

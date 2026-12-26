@@ -1,0 +1,144 @@
+/// English number words to numbers, after the Python library word2number.
+namespace mor_word2number
+
+priv const WORDS: [str; 33] = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty",
+    "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "million", "billion", "point",
+]
+priv const VALUES: [u64; 33] = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 30, 40, 50, 60, 70, 80, 90, 100, 1000,
+    1000000, 1000000000, 0,
+]
+priv const THOUSAND: u64 = 29
+priv const MILLION: u64 = 30
+priv const BILLION: u64 = 31
+priv const POINT: u64 = 32
+
+@derive(Copy, Eq, Show) enum Number { Whole { value: u64 }, Decimal { value: f64 }, Digits, Invalid }
+
+priv fn lower(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+/// What Python's `str.split` splits at, in ASCII, and the hyphen, which the library turns into a space.
+priv fn is_gap(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13) || (b >= 28 && b <= 31) || b == '-' }
+
+/// The position of a word in WORDS.
+priv fn find_word(word: [u8]) -> Option<u64> {
+    if word.len() < 3 || word.len() > 9 { return .None }
+    for k in 0..33u64 {
+        let name: [u8] = WORDS[k]
+        if name.len() != word.len() { continue }
+        let same = true
+        for i in 0..word.len() {
+            if lower(word[i]) != name[i] { same = false; break }
+        }
+        if same { return .Some(k) }
+    }
+    .None
+}
+
+/// Up to a hundred thousand: "two hundred thirty four". The odd rules for other lengths are the library's own.
+priv fn formation(words: [u64]) -> Option<u64> {
+    if words.len() == 0 { return .None }
+    let a = VALUES[words[0]]
+    if words.len() == 4 { return .Some(a * VALUES[words[1]] + VALUES[words[2]] + VALUES[words[3]]) }
+    if words.len() == 3 { return .Some(a * VALUES[words[1]] + VALUES[words[2]]) }
+    if words.len() == 2 {
+        let b = VALUES[words[1]]
+        return .Some(if a == 100 || b == 100 { a * b } else { a + b })
+    }
+    .Some(a)
+}
+
+priv fn position(words: [u64], word: u64) -> Option<u64> {
+    for i in 0..words.len() { if words[i] == word { return .Some(i) } }
+    .None
+}
+
+fn convert(text: [u8]) -> Number {
+    let digits = text.len() > 0
+    for b in text { if b < '0' || b > '9' { digits = false; break } }
+    if digits { return .Digits }
+    let found: Vec<u64> = []
+    let counts: [u64; 33] = [0; 33]
+    let at = 0u64
+    while at < text.len() {
+        if is_gap(text[at]) { at += 1; continue }
+        let start = at
+        while at < text.len() && !is_gap(text[at]) { at += 1 }
+        if find_word(text[start..at]) is .Some(k) { found.push(k); counts[k] += 1 }
+    }
+    if found.len() == 0 || counts[THOUSAND] > 1 || counts[MILLION] > 1 || counts[BILLION] > 1 || counts[POINT] > 1 {
+        return .Invalid
+    }
+    let whole_len = position(found, POINT) ?? found.len()
+    let words = found.view_of()[..whole_len]
+    let total = 0u64
+    if words.len() == 1 { total = VALUES[words[0]] }
+    if words.len() > 1 {
+        let thousand = position(words, THOUSAND)
+        let million = position(words, MILLION)
+        let billion = position(words, BILLION)
+        let from = 0u64
+        for (place, value) in [(billion, 1000000000u64), (million, 1000000u64), (thousand, 1000u64)] {
+            let .Some(end) = place else { continue }
+            if end < from { return .Invalid }
+            let .Some(n) = formation(words[from..end]) else { return .Invalid }
+            total += n * value
+            from = end + 1
+        }
+        // The rest. If "thousand" or "million" is the last word, the original counts the part before it a second time.
+        let rest = 0u64
+        let more = true
+        for place in [billion, million, thousand] {
+            if place is .Some(end) { if end + 1 < words.len() { rest = end + 1; more = true } else { more = rest > 0 } }
+        }
+        if more {
+            let .Some(n) = formation(words[rest..]) else { return .Invalid }
+            total += n
+        }
+    }
+    if whole_len + 1 >= found.len() { return .Whole { value: total } }
+    let decimals = "0."
+    for i in whole_len + 1..found.len() {
+        if found[i] > 9 { return .Whole { value: total } }
+        decimals.push_byte(('0' + found[i].to_u8()) & 127)
+    }
+    let part = std.num.parse_f64(decimals) ?? 0.0
+    .Decimal { value: total.to_f64() + part }
+}
+
+/// 1: a whole number, 2: a decimal number, both in `out`. 3: the text is only digits. -1: invalid.
+@export("word2number_convert")
+pub fn export_convert(text: [u8], mut out: [f64]) -> i64 {
+    match convert(text) {
+        .Whole { value } => { out[0] = value.to_f64(); 1 }
+        .Decimal { value } => { out[0] = value; 2 }
+        .Digits => 3
+        .Invalid => -1
+    }
+}
+
+priv fn whole(text: str) -> Option<u64> { if convert(text) is .Whole { value } { .Some(value) } else { .None } }
+
+test "whole numbers" {
+    assert whole("two million twenty three thousand and forty nine") == .Some(2023049)
+    assert whole("Nineteen") == .Some(19)
+    assert whole("one hundred thirty-five") == .Some(135)
+    // Wrong, but this is what the original returns.
+    assert whole("one million two thousand") == .Some(1003002)
+    assert whole("a billion") == .Some(1000000000)
+}
+
+test "decimals" {
+    assert convert("two point five") == Number.Decimal { value: 2.5 }
+    assert convert("two point twenty") == Number.Whole { value: 2 }
+    assert convert("112") == Number.Digits
+}
+
+test "refuses what makes no sense" {
+    assert convert("") == Number.Invalid
+    assert convert("hello") == Number.Invalid
+    assert convert("one million two million") == Number.Invalid
+    assert convert("thousand million") == Number.Invalid
+}

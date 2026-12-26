@@ -1,0 +1,188 @@
+/// Reads ISO 8601 dates and times, after the Python library iso8601.
+namespace mor_iso8601
+
+/// What a text says, with the defaults of the library for missing parts.
+@derive(Copy) priv struct Found {
+    at: u64
+    month: i64 = 1
+    day: i64 = 1
+    hour: i64 = 0
+    minute: i64 = 0
+    second: i64 = 0
+    // Where the digits of the fraction are.
+    from: u64 = 0
+    to: u64 = 0
+    // 0 without a zone, 1 for Z, 2 for an offset.
+    zone: i64 = 0
+    negative: i64 = 0
+    zone_hour: i64 = 0
+    zone_minute: i64 = 0
+}
+
+@inline
+priv fn is_digit(s: [u8], at: u64) -> bool { at < s.len() && s[at] >= '0' && s[at] <= '9' }
+
+/// Reads `n` digits.
+@inline
+priv fn digits(s: [u8], at: u64, n: u64) -> Option<i64> {
+    let x: i64 = 0
+    for i in at..at + n {
+        if !is_digit(s, i) { return .None }
+        x = x * 10 + (s[i] - '0').to_i64()
+    }
+    .Some(x)
+}
+
+@inline
+priv fn is(s: [u8], at: u64, c: u8) -> bool { at < s.len() && s[at] == c }
+
+/// The end of the text, where one line break may follow.
+priv fn at_end(s: [u8], at: u64) -> bool { at == s.len() || (at + 1 == s.len() && s[at] == '\n') }
+
+/// The parts below follow the regular expression of the original, which tries the longest form of each part first and
+/// goes back to a shorter one if the rest does not fit.
+priv fn zone(s: [u8], f: Found) -> Option<Found> {
+    let at = f.at
+    if is(s, at, 'Z') && at_end(s, at + 1) { return .Some(Found { zone: 1, ..f }) }
+    if is(s, at, '+') || is(s, at, '-') {
+        if digits(s, at + 1, 2) is .Some(h) {
+            let minutes_at = if is(s, at + 3, ':') { at + 4 } else { at + 3 }
+            let negative: i64 = if s[at] == '-' { 1 } else { 0 }
+            if digits(s, minutes_at, 2) is .Some(m) {
+                if at_end(s, minutes_at + 2) { return .Some(Found { zone: 2, negative, zone_hour: h, zone_minute: m, ..f }) }
+            }
+            if at_end(s, minutes_at) { return .Some(Found { zone: 2, negative, zone_hour: h, ..f }) }
+        }
+    }
+    if at_end(s, at) { .Some(f) } else { .None }
+}
+
+priv fn seconds(s: [u8], f: Found) -> Option<Found> {
+    let at = if is(s, f.at, ':') { f.at + 1 } else { f.at }
+    for n in [2u64, 1u64] {
+        let .Some(second) = digits(s, at, n) else { continue }
+        let end = at + n
+        if is(s, end, '.') || is(s, end, ',') {
+            let to = end + 1
+            while is_digit(s, to) { to += 1 }
+            if to > end + 1 {
+                if zone(s, Found { at: to, second, from: end + 1, to, ..f }) is .Some(r) { return .Some(r) }
+            }
+        }
+        if zone(s, Found { at: end, second, ..f }) is .Some(r) { return .Some(r) }
+    }
+    zone(s, f)
+}
+
+priv fn time(s: [u8], f: Found) -> Option<Found> {
+    if is(s, f.at, 'T') || is(s, f.at, ' ') {
+        if digits(s, f.at + 1, 2) is .Some(hour) {
+            let at = f.at + 3
+            let minute_at = if is(s, at, ':') { at + 1 } else { at }
+            if digits(s, minute_at, 2) is .Some(minute) {
+                if seconds(s, Found { at: minute_at + 2, hour, minute, ..f }) is .Some(r) { return .Some(r) }
+            }
+            if seconds(s, Found { at, hour, ..f }) is .Some(r) { return .Some(r) }
+        }
+    }
+    if at_end(s, f.at) { .Some(f) } else { .None }
+}
+
+priv fn day(s: [u8], f: Found) -> Option<Found> {
+    if is(s, f.at, '-') {
+        for n in [2u64, 1u64] {
+            if digits(s, f.at + 1, n) is .Some(d) {
+                if time(s, Found { at: f.at + 1 + n, day: d, ..f }) is .Some(r) { return .Some(r) }
+            }
+        }
+    } else if digits(s, f.at, 2) is .Some(d) {
+        if time(s, Found { at: f.at + 2, day: d, ..f }) is .Some(r) { return .Some(r) }
+    }
+    if at_end(s, f.at) { .Some(f) } else { .None }
+}
+
+priv fn date(s: [u8]) -> Option<Found> {
+    if digits(s, 0, 4).is_none() { return .None }
+    if is(s, 4, '-') {
+        for n in [2u64, 1u64] {
+            if digits(s, 5, n) is .Some(month) {
+                if day(s, Found { at: 5 + n, month }) is .Some(r) { return .Some(r) }
+            }
+        }
+    } else if digits(s, 4, 2) is .Some(month) {
+        // YYYYMM is not allowed.
+        if !at_end(s, 6) {
+            if day(s, Found { at: 6, month }) is .Some(r) { return .Some(r) }
+        }
+    }
+    if at_end(s, 4) { .Some(Found { at: 4 }) } else { .None }
+}
+
+/// Microseconds of a fraction. The original multiplies with 28 digits, so a very long row of nines rounds up.
+priv fn micros(d: [u8]) -> i64 {
+    let us: i64 = 0
+    for i in 0..6u64 { us = us * 10 + (if i < d.len() { (d[i] - '0').to_i64() } else { 0 }) }
+    let zeros: u64 = 0
+    while zeros < d.len() && d[zeros] == '0' { zeros += 1 }
+    let cut = zeros + 28
+    if zeros > 6 || cut >= d.len() { return us }
+    for i in 6..cut { if d[i] != '9' { return us } }
+    let rest = false
+    for i in cut + 1..d.len() { if d[i] != '0' { rest = true } }
+    if d[cut] > '5' || (d[cut] == '5' && (rest || (d[cut - 1] - '0') % 2 == 1)) { us + 1 } else { us }
+}
+
+/// Writes year, month, day, hour, minute, second, microsecond, and the zone: kind, 1 if negative, hours, minutes.
+fn parse(text: [u8], mut out: [i64]) -> i64 {
+    let .Some(f) = date(text) else { return -1 }
+    if out.len() < 11 { return 11 }
+    out[0] = digits(text, 0, 4) ?? 0
+    out[1] = f.month
+    out[2] = f.day
+    out[3] = f.hour
+    out[4] = f.minute
+    out[5] = f.second
+    out[6] = if f.to > f.from { micros(text[f.from..f.to]) } else { 0 }
+    out[7] = f.zone
+    out[8] = f.negative
+    out[9] = f.zone_hour
+    out[10] = f.zone_minute
+    11
+}
+
+@export("iso8601_parse")
+pub fn export_parse(text: [u8], mut out: [i64]) -> i64 { parse(text, mut out) }
+
+priv fn reads(text: str, want: [i64; 11]) -> bool {
+    let out: [i64; 11] = [0; 11]
+    if parse(std.bytes.of_str(text).view_of(), mut out) != 11 { return false }
+    for i in 0..11u64 { if out[i] != want[i] { return false } }
+    true
+}
+
+test "examples of the documentation and the original's tests" {
+    assert reads("2007-01-25T12:00:00Z", [2007, 1, 25, 12, 0, 0, 0, 1, 0, 0, 0])
+    assert reads("2006-10-20T15:34:56.123+02:30", [2006, 10, 20, 15, 34, 56, 123000, 2, 0, 2, 30])
+    assert reads("20131015T22:30-0400", [2013, 10, 15, 22, 30, 0, 0, 2, 1, 4, 0])
+    assert reads("1997", [1997, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+}
+
+test "parts that need a second look" {
+    // The original reads -111 as January 11, and in 12:34.5 it reads 34.5 as seconds.
+    assert reads("2007-111", [2007, 1, 11, 0, 0, 0, 0, 0, 0, 0, 0])
+    assert reads("2007-01-01T12:34.5", [2007, 1, 1, 12, 0, 34, 500000, 0, 0, 0, 0])
+}
+
+test "refuses" {
+    for bad in ["", "23", "201301", "2013-", "2013-10-15T", "2013-10-15T1", "2013-10-15TZ", "2013-10-15 12:00:00 Z", "x2007"] {
+        let out: [i64; 11] = [0; 11]
+        assert parse(std.bytes.of_str(bad).view_of(), mut out) == -1
+    }
+}
+
+test "long fractions" {
+    assert micros(b"1234567") == 123456
+    assert micros(b"9999999999999999999999999999") == 999999
+    assert micros(b"99999999999999999999999999995") == 1000000
+    assert micros(b"5") == 500000
+}

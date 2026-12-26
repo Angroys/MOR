@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.08822580373831776,
+    "high": 1.2419403463002021,
+    "low": 1.063577838862457,
+    "original_ms": 0.1058012,
+    "speedup": 1.1992092507744305,
+    "task": "Count the syllables of 88 words of a text"
+   },
+   {
+    "blood_ms": 0.4646004117647059,
+    "high": 2.9687150183642315,
+    "low": 2.415822635667763,
+    "original_ms": 1.2430362857142856,
+    "speedup": 2.6754954456299833,
+    "task": "Count 500 words that are not in the list"
+   },
+   {
+    "blood_ms": 0.12144152054794521,
+    "high": 4.2449011017988205,
+    "low": 3.394119176596903,
+    "original_ms": 0.47885388888888886,
+    "speedup": 3.9430821248638512,
+    "task": "Count 120 words with hyphens"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.8.0"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 12023,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 12023,
+  "failed": 0,
+  "refused": 0
+ }
+}

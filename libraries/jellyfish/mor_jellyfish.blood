@@ -1,0 +1,410 @@
+/// Text distances and phonetic codes, after the Python library jellyfish by James Turk.
+namespace mor_jellyfish
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+/// The original works on what a reader sees as one character. For the letters accepted here, that is one code point.
+priv const LIMIT: u64 = 0x530
+priv fn covered(text: [u32]) -> bool {
+    let before = 0u32
+    for c in text {
+        if c >= 0x530 || (c >= 0x300 && c < 0x370) || (c >= 0x483 && c < 0x48a) || (before == 13 && c == 10) { return false }
+        before = c
+    }
+    true
+}
+
+fn levenshtein(a: [u32], b: [u32]) -> u64 {
+    let row: Vec<u64> = Vec.with_capacity<u64>(b.len() + 1)
+    for j in 0..b.len() + 1 { row.push(j) }
+    for i in 0..a.len() {
+        let c = a[i]
+        let corner = row[0]
+        let left = i + 1
+        row[0] = left
+        for j in 0..b.len() {
+            let up = row[j + 1]
+            let best = if c == b[j] { corner } else { corner + 1 }
+            if up + 1 < best { best = up + 1 }
+            if left + 1 < best { best = left + 1 }
+            row[j + 1] = best
+            left = best
+            corner = up
+        }
+    }
+    row[b.len()]
+}
+
+fn damerau(a: [u32], b: [u32]) -> u64 {
+    let n = a.len()
+    let m = b.len()
+    let wide = m + 2
+    let far = n + m
+    let score: Vec<u64> = Vec.filled<u64>((n + 2) * wide, 0)
+    let seen: Vec<u64> = Vec.filled<u64>(LIMIT, 0)
+    score[0] = far
+    for i in 0..n + 1 { score[(i + 1) * wide] = far; score[(i + 1) * wide + 1] = i }
+    for j in 0..m + 1 { score[j + 1] = far; score[wide + j + 1] = j }
+    for i in 1..n + 1 {
+        let last_match = 0u64
+        for j in 1..m + 1 {
+            let i1 = seen[b[j - 1].to_u64()]
+            let j1 = last_match
+            let cost = 1u64
+            if a[i - 1] == b[j - 1] { cost = 0; last_match = j }
+            let best = score[i * wide + j] + cost
+            best = std.num.min(best, score[(i + 1) * wide + j] + 1)
+            best = std.num.min(best, score[i * wide + j + 1] + 1)
+            best = std.num.min(best, score[i1 * wide + j1] + (i - i1 - 1) + 1 + (j - j1 - 1))
+            score[(i + 1) * wide + j + 1] = best
+        }
+        seen[a[i - 1].to_u64()] = i
+    }
+    score[(n + 1) * wide + m + 1]
+}
+
+fn hamming(a: [u32], b: [u32]) -> u64 {
+    let short = std.num.min(a.len(), b.len())
+    let distance = std.num.max(a.len(), b.len()) - short
+    for i in 0..short { if a[i] != b[i] { distance += 1 } }
+    distance
+}
+
+/// Jaro, and Jaro-Winkler if `winkler`.
+fn jaro(a: [u32], b: [u32], winkler: bool, long_tolerance: bool) -> f64 {
+    let n = a.len()
+    let m = b.len()
+    if n == 0 || m == 0 { return 0.0 }
+    let half = std.num.max(n, m) / 2
+    let range = if half > 0 { half - 1 } else { 0 }
+    let used_a: Vec<bool> = Vec.filled<bool>(n, false)
+    let used_b: Vec<bool> = Vec.filled<bool>(m, false)
+    let common = 0u64
+    for i in 0..n {
+        let from = if i > range { i - range } else { 0 }
+        let to = std.num.min(i + range + 1, m)
+        let j = from
+        while j < to {
+            if !used_b[j] && a[i] == b[j] {
+                used_a[i] = true
+                used_b[j] = true
+                common += 1
+                break
+            }
+            j += 1
+        }
+    }
+    if common == 0 { return 0.0 }
+    let k = 0u64
+    let moved = 0u64
+    for i in 0..n {
+        if !used_a[i] { continue }
+        while !used_b[k] { k += 1 }
+        if a[i] != b[k] { moved += 1 }
+        k += 1
+    }
+    let c = common.to_f64()
+    let weight = (c / n.to_f64() + c / m.to_f64() + (c - (moved / 2).to_f64()) / c) / 3.0
+    if !winkler || weight <= 0.7 { return weight }
+    let short = std.num.min(n, m)
+    let i = 0u64
+    while i < std.num.min(short, 4) && a[i] == b[i] { i += 1 }
+    if i > 0 { weight = weight + i.to_f64() * 0.1 * (1.0 - weight) }
+    if long_tolerance && short > 4 && common > i + 1 && 2 * common >= short + i {
+        weight = weight + (1.0 - weight) * (common - i - 1).to_f64() / (n + m - i * 2 + 2).to_f64()
+    }
+    weight
+}
+
+priv fn upper_all(text: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(text.len())
+    for b in text { out.push(if b >= 'a' && b <= 'z' { b - 32 } else { b }) }
+    out
+}
+priv fn lower_all(text: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(text.len())
+    for b in text { out.push(if b >= 'A' && b <= 'Z' { b + 32 } else { b }) }
+    out
+}
+
+/// The digit for a capital letter, and 0 for none.
+priv fn sound(c: u8) -> u8 {
+    match c {
+        'B' | 'F' | 'P' | 'V' => '1'
+        'C' | 'G' | 'J' | 'K' | 'Q' | 'S' | 'X' | 'Z' => '2'
+        'D' | 'T' => '3'
+        'L' => '4'
+        'M' | 'N' => '5'
+        'R' => '6'
+        _ => 0
+    }
+}
+
+fn soundex(text: [u8]) -> Vec<u8> {
+    let s = upper_all(text)
+    let out: Vec<u8> = []
+    if s.len() == 0 { return out }
+    out.push(s[0])
+    let last = sound(s[0])
+    for i in 1..s.len() {
+        let code = sound(s[i])
+        if code != 0 {
+            if code != last { out.push(code) }
+            last = code
+        } else { if s[i] != 'H' && s[i] != 'W' { last = 0 } }
+        if out.len() == 4 { break }
+    }
+    while out.len() < 4 { out.push('0') }
+    out
+}
+
+priv fn is_vowel(c: u8) -> bool { c == 'A' || c == 'E' || c == 'I' || c == 'O' || c == 'U' }
+
+fn nysiis(text: [u8]) -> Vec<u8> {
+    let s = upper_all(text)
+    let key: Vec<u8> = []
+    if s.len() == 0 { return key }
+    let from = 0u64
+    if s.view_of().starts_with(b"MAC") { s[1] = 'C' } else {
+        if s.view_of().starts_with(b"KN") { from = 1 } else {
+            if s[0] == 'K' { s[0] = 'C' } else {
+                if s.view_of().starts_with(b"PH") || s.view_of().starts_with(b"PF") { s[0] = 'F'; s[1] = 'F' } else {
+                    if s.view_of().starts_with(b"SCH") { s[1] = 'S'; s[2] = 'S' }
+                }
+            }
+        }
+    }
+    if from == 1 { s = s.view_of()[1..].to_vec() }
+    let n = s.len()
+    if n >= 2 {
+        let (a, b) = (s[n - 2], s[n - 1])
+        if b == 'E' && (a == 'I' || a == 'E') { s.truncate(n - 2); s.push('Y') } else {
+            if ((b == 'T') && (a == 'D' || a == 'R' || a == 'N')) || (b == 'D' && (a == 'R' || a == 'N')) {
+                s.truncate(n - 2)
+                s.push('D')
+            }
+        }
+    }
+    n = s.len()
+    key.push(s[0])
+    let i = 1u64
+    while i < n {
+        let c = s[i]
+        let next = if i + 1 < n { s[i + 1] } else { 0u8 }
+        // What the letter becomes: one letter, or two of which only the last is compared.
+        let extra = 0u8
+        if c == 'E' && next == 'V' { extra = 'A'; c = 'F'; i += 1 } else {
+            if is_vowel(c) { c = 'A' } else {
+                if c == 'Q' { c = 'G' }
+                else { if c == 'Z' { c = 'S' }
+                else { if c == 'M' { c = 'N' }
+                else { if c == 'K' { c = if next == 'N' { 'N' } else { 'C' } }
+                else { if c == 'S' && next == 'C' && i + 2 < n && s[i + 2] == 'H' { extra = 'S'; i += 2 }
+                else { if c == 'P' && next == 'H' { c = 'F'; i += 1 }
+                else { if c == 'H' && (!is_vowel(s[i - 1]) || !is_vowel(next)) {
+                    c = if is_vowel(s[i - 1]) { 'A' } else { s[i - 1] }
+                }
+                else { if c == 'W' && is_vowel(s[i - 1]) { c = s[i - 1] } } } } } } } }
+            }
+        }
+        if c != key[key.len() - 1] {
+            if extra != 0 { key.push(extra) }
+            key.push(c)
+        }
+        i += 1
+    }
+    if key.len() > 1 && key[key.len() - 1] == 'S' { key.truncate(key.len() - 1) }
+    if key.view_of().ends_with(b"AY") { key.truncate(key.len() - 2); key.push('Y') }
+    if key.len() > 1 && key[key.len() - 1] == 'A' { key.truncate(key.len() - 1) }
+    key
+}
+
+/// `.None` if the text has anything but letters and spaces. The compiled original keeps spaces, unlike its Python code.
+fn match_rating_codex(text: [u8]) -> Option<Vec<u8>> {
+    let codex: Vec<u8> = []
+    let before = 0u8
+    for c in upper_all(text) {
+        if c != ' ' && (c < 'A' || c > 'Z') { return .None }
+        if before == 0 || (!is_vowel(c) && c != before) { codex.push(c) }
+        before = c
+    }
+    let n = codex.len()
+    if n > 6 {
+        let short = codex.view_of()[..3].to_vec()
+        short.push_bytes(codex.view_of()[n - 3..])
+        return .Some(short)
+    }
+    .Some(codex)
+}
+
+/// 1 similar, 0 not, 2 if the lengths differ too much, -1 invalid.
+fn match_rating_comparison(first: [u8], second: [u8]) -> i64 {
+    let .Some(a) = match_rating_codex(first) else { return -1 }
+    let .Some(b) = match_rating_codex(second) else { return -1 }
+    let short = std.num.min(a.len(), b.len())
+    let sum = a.len() + b.len()
+    if sum - 2 * short >= 3 { return 2 }
+    let least = if sum <= 4 { 5u64 } else { if sum <= 7 { 4u64 } else { if sum <= 11 { 3u64 } else { 2u64 } } }
+    let left_a: Vec<u8> = []
+    let left_b: Vec<u8> = []
+    for i in 0..sum - short {
+        let same = i < short && a[i] == b[i]
+        if !same && i < a.len() { left_a.push(a[i]) }
+        if !same && i < b.len() { left_b.push(b[i]) }
+    }
+    let (n, m) = (left_a.len(), left_b.len())
+    let count_a = 0u64
+    let count_b = 0u64
+    for i in 0..std.num.max(n, m) {
+        if i < n && i < m && left_a[n - 1 - i] == left_b[m - 1 - i] { continue }
+        if i < n { count_a += 1 }
+        if i < m { count_b += 1 }
+    }
+    if std.num.max(count_a, count_b) + least <= 6 { 1 } else { 0 }
+}
+
+priv fn low_vowel(c: u8) -> bool { c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' }
+priv fn soft(c: u8) -> bool { c == 'i' || c == 'e' || c == 'y' }
+
+fn metaphone(text: [u8]) -> Vec<u8> {
+    let whole = lower_all(text)
+    let s = whole.view_of()
+    for head in ["kn", "gn", "pn", "wr", "ae"] { if whole.view_of().starts_with(std.bytes.of_str(head)) { s = whole.view_of()[1..]; break } }
+    let n = s.len()
+    let out: Vec<u8> = []
+    let i = 0u64
+    while i < n {
+        let c = s[i]
+        // '*' stands for the end of the text.
+        let next: u8 = if i + 1 < n { s[i + 1] } else { '*' }
+        let after: u8 = if i + 2 < n { s[i + 2] } else { '*' }
+        let before: u8 = if i > 0 { s[i - 1] } else { 0 }
+        if c == next && c != 'c' { i += 1; continue }
+        match c {
+            'a' | 'e' | 'i' | 'o' | 'u' => { if i == 0 || before == ' ' { out.push(c) } }
+            'b' => { if before != 'm' || next != '*' { out.push('b') } }
+            'c' => {
+                if (next == 'i' && after == 'a') || next == 'h' { out.push('x'); i += 1 } else {
+                    if soft(next) { out.push('s'); i += 1 } else { out.push('k') }
+                }
+            }
+            'd' => { if next == 'g' && soft(after) { out.push('j'); i += 2 } else { out.push('t') } }
+            'f' | 'j' | 'l' | 'm' | 'n' | 'r' => { out.push(c) }
+            'g' => {
+                if soft(next) { out.push('j') } else {
+                    if next == 'h' && !low_vowel(after) { i += 1 } else { if next == 'n' && after == '*' { i += 1 } else { out.push('k') } }
+                }
+            }
+            'h' => { if i == 0 || low_vowel(next) || !low_vowel(before) { out.push('h') } }
+            'k' => { if i == 0 || before != 'c' { out.push('k') } }
+            'p' => { if next == 'h' { out.push('f'); i += 1 } else { out.push('p') } }
+            'q' => { out.push('k') }
+            's' => {
+                if next == 'h' { out.push('x'); i += 1 } else {
+                    if next == 'i' && (after == 'o' || after == 'a') { out.push('x'); i += 2 } else { out.push('s') }
+                }
+            }
+            't' => {
+                if next == 'i' && (after == 'o' || after == 'a') { out.push('x') } else {
+                    if next == 'h' { out.push('0'); i += 1 } else { if next != 'c' || after != 'h' { out.push('t') } }
+                }
+            }
+            'v' => { out.push('f') }
+            'w' => { if i == 0 && next == 'h' { i += 1; out.push('w') } else { if low_vowel(next) { out.push('w') } } }
+            'x' => {
+                if i == 0 {
+                    out.push(if next == 'h' || (next == 'i' && (after == 'o' || after == 'a')) { 'x' } else { 's' })
+                } else { out.push('k'); out.push('s') }
+            }
+            'y' => { if low_vowel(next) { out.push('y') } }
+            'z' => { out.push('s') }
+            ' ' => { if out.len() > 0 && out[out.len() - 1] != ' ' { out.push(' ') } }
+            _ => { }
+        }
+        i += 1
+    }
+    upper_all(out)
+}
+
+/// 0 Levenshtein, 1 Damerau-Levenshtein, 2 Hamming. -2: a character that is not covered.
+@export("jellyfish_distance")
+pub fn export_distance(a: [u32], b: [u32], what: u32) -> i64 {
+    if !covered(a) || !covered(b) { return -2 }
+    let d = match what { 0 => levenshtein(a, b), 1 => damerau(a, b), _ => hamming(a, b) }
+    d.to_i64()
+}
+
+/// 0 Jaro, 1 Jaro-Winkler, 2 the same with long tolerance. -2: a character that is not covered.
+@export("jellyfish_similarity")
+pub fn export_similarity(a: [u32], b: [u32], what: u32) -> f64 {
+    if !covered(a) || !covered(b) { return -2.0 }
+    jaro(a, b, what > 0, what == 2)
+}
+
+@export("jellyfish_code")
+pub fn export_code(text: [u8], what: u32, mut out: [u8]) -> i64 {
+    match what {
+        0 => copy_out(soundex(text), mut out)
+        1 => copy_out(nysiis(text), mut out)
+        2 => copy_out(metaphone(text), mut out)
+        _ => match match_rating_codex(text) { .Some(v) => copy_out(v, mut out), .None => -1 }
+    }
+}
+
+@export("jellyfish_rating")
+pub fn export_rating(a: [u8], b: [u8]) -> i64 { match_rating_comparison(a, b) }
+
+/// Reads one character of UTF-8 text from Python, which is always well formed (surrogates may be in it).
+@inline
+priv fn next_char(d: [u8], mut at: u64) -> u32 {
+    let b = d[at].to_u32()
+    if b < 0x80 { at += 1; return b }
+    if b < 0xe0 { let c = ((b & 31) << 6) | (d[at + 1].to_u32() & 63); at += 2; return c }
+    if b < 0xf0 {
+        let c = ((b & 15) << 12) | ((d[at + 1].to_u32() & 63) << 6) | (d[at + 2].to_u32() & 63)
+        at += 3
+        return c
+    }
+    let c = ((b & 7) << 18) | ((d[at + 1].to_u32() & 63) << 12) | ((d[at + 2].to_u32() & 63) << 6) | (d[at + 3].to_u32() & 63)
+    at += 4
+    c
+}
+
+priv fn chars(text: [u8]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let at = 0u64
+    while at < text.len() { out.push(next_char(text, mut at)) }
+    out
+}
+
+test "distances" {
+    assert levenshtein(chars("kitten"), chars("sitting")) == 3
+    assert levenshtein(chars(""), chars("abc")) == 3
+    assert damerau(chars("abcd"), chars("abdc")) == 1
+    assert damerau(chars("ca"), chars("abc")) == 2
+    assert hamming(chars("abc"), chars("abdc")) == 2
+}
+
+test "similarities" {
+    let j = jaro(chars("dixon"), chars("dicksonx"), false, false)
+    assert (j - 0.7666666).abs() < 0.0001
+    assert (jaro(chars("dixon"), chars("dicksonx"), true, false) - 0.8133333).abs() < 0.0001
+    assert jaro(chars(""), chars("a"), false, false) == 0.0
+}
+
+test "codes" {
+    assert soundex("Ashcraft") == b"A261"
+    assert nysiis("Worthy") == b"WARTY"
+    assert metaphone("Thumb") == b"0M"
+    assert match_rating_codex("Smith") == .Some(std.bytes.of_str("SMTH"))
+    assert match_rating_comparison("Bryne", "Boern") == 1
+}
+
+test "refusals" {
+    assert match_rating_codex("i’m 2").is_none()
+    assert !covered(chars("e\u{301}"))
+    assert covered(chars("Žluťoučký Ελλάδα Москва"))
+}

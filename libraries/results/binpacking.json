@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.6441392307692307,
+    "high": 3.4893214780177852,
+    "low": 3.015296222753087,
+    "original_ms": 2.0871805,
+    "speedup": 3.2402629746793874,
+    "task": "Divide 2,000 weights over 20 bins"
+   },
+   {
+    "blood_ms": 0.6742776363636364,
+    "high": 15.435932672959526,
+    "low": 13.247365077059925,
+    "original_ms": 9.450609,
+    "speedup": 14.015901596509881,
+    "task": "Pack 2,000 weights into bins of 500"
+   },
+   {
+    "blood_ms": 0.8280515,
+    "high": 3.5598039730261988,
+    "low": 2.9724998988589477,
+    "original_ms": 2.7641455,
+    "speedup": 3.338132350463709,
+    "task": "Divide a dictionary with 2,000 weights over 20 bins"
+   },
+   {
+    "blood_ms": 0.007451205548549811,
+    "high": 1.9554884043266325,
+    "low": 1.3118878058295989,
+    "original_ms": 0.01199159585492228,
+    "speedup": 1.6093497591481878,
+    "task": "Pack 6 weights"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "2.0.1"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 508,
+  "failed": 0,
+  "refused": 2
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 508,
+  "failed": 0,
+  "refused": 2
+ }
+}

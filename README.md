@@ -16,7 +16,7 @@ have to learn anything new. Every tool is measured next to its original, and an 
 | Topic | What you find there | Today |
 | --- | --- | --- |
 | [Apps](apps/README.md) | Command line tools and Mac apps | 25 added, most of them not full copies yet |
-| [Libraries](libraries/README.md) | Python libraries | 11 ready to install, 24 prototypes |
+| [Libraries](libraries/README.md) | Python libraries | 11 ready to install, 129 ports to build yourself, 24 prototypes |
 | [Already built in Blood](found/README.md) | Tools by other people, not tested by us | 77 found |
 
 [Why](#why-mac-on-blood-exists) · [How it works](#how-a-tool-gets-rebuilt) · [Quick start](#quick-start) · [Contribute](#contribute) · [Questions](#questions) · [Results](#results)
@@ -64,6 +64,8 @@ One app did not make it. FullscreenKeeper was dropped, because the
 - **Six AI tools**, from tokenizers to translation scores, are on the [apps page](apps/README.md#ai-tools).
 - **[11 Python libraries](libraries/README.md#ready-to-install)** can be installed with pip and used without changing your
   code. In one test task each, they were 1.7 to 74 times faster than the originals.
+- **[129 smaller library ports](libraries/README.md#ports-with-code)** cover part of their originals and can be built and called
+  from Python. In their main task, 111 were faster than the original and 18 were the same or slower.
 - **24 more libraries** are prototypes. In a first test of one task each, 23 were faster than the original and 1 was slower.
 
 ## How the repositories fit together
@@ -79,6 +81,7 @@ Each app is a separate program in its own repository, so you can take one withou
 ## Where it is going
 
 - Turn the partial apps into full copies.
+- Close the gaps of the library ports, and make them installable with pip.
 - Turn the other library prototypes into exact copies that can be installed.
 - Offer ready-made downloads, so that you don't need to install Blood first.
 - Add more command line tools, machine learning tools and libraries. [Tell us which](../../issues/new/choose).
@@ -136,11 +139,13 @@ Not yet. The goal is an exact copy, and a difference from the original counts as
 Each README lists what is missing. Many are partial today, and [the apps page](apps/README.md) says which.
 
 **Can I use the Python libraries?**
-Yes, [11 of them](libraries/README.md#ready-to-install). After one `pip install`, your imports use the Blood version. The other
-24 are prototypes and can't be installed.
+Yes, [11 of them](libraries/README.md#ready-to-install). After one `pip install`, your imports use the Blood version. Another
+[129 ports](libraries/README.md#ports-with-code) cover part of their originals, and you build them yourself. 24 more are
+prototypes and can't be installed.
 
 **Do the tools run on Linux or Windows?**
-They are only tested on Macs with Apple silicon, and several use macOS features.
+The apps are only tested on Macs with Apple silicon, and several use macOS features. The Python libraries are
+tested on Linux x86-64 and on Macs with Apple silicon.
 
 **Are the original projects involved?**
 No. Mac on Blood is independent, and the original projects do not make or endorse it.

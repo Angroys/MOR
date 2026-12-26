@@ -1,0 +1,37 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.5731606923076923,
+    "high": 208.97489461779938,
+    "low": 180.76210109407853,
+    "original_ms": 116.258667,
+    "speedup": 202.83782290078673,
+    "task": "Stem a list of 1000 words"
+   },
+   {
+    "blood_ms": 2.829769,
+    "high": 43.11240729394689,
+    "low": 40.20701394076528,
+    "original_ms": 117.567815,
+    "speedup": 41.54678880148874,
+    "task": "Stem 1000 words, one call each"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "3.2.1"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 110311,
+  "failed": 0,
+  "refused": 1
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 110311,
+  "failed": 0,
+  "refused": 1
+ }
+}

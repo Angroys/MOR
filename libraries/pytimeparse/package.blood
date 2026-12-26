@@ -1,0 +1,4 @@
+Package {
+    name: "mor_pytimeparse"
+    ffi: Ffi { symbols: ["pytimeparse_*"] }
+}

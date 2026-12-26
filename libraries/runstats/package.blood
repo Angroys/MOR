@@ -1,0 +1,4 @@
+Package {
+    name: "mor_runstats"
+    ffi: Ffi { symbols: ["runstats_*"] }
+}

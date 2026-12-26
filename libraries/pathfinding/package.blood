@@ -1,0 +1,4 @@
+Package {
+    name: "mor_pathfinding"
+    ffi: Ffi { symbols: ["pathfinding_*"] }
+}

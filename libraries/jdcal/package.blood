@@ -1,0 +1,4 @@
+Package {
+    name: "mor_jdcal"
+    ffi: Ffi { symbols: ["jdcal_*"] }
+}

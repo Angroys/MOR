@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.699496,
+    "high": 5.64729823977016,
+    "low": 5.008800185178036,
+    "original_ms": 9.180283,
+    "speedup": 5.401767935905704,
+    "task": "Read 1,000 subtitles"
+   },
+   {
+    "blood_ms": 1.1660472857142856,
+    "high": 5.013146545871031,
+    "low": 4.155809845214659,
+    "original_ms": 5.414328,
+    "speedup": 4.643317699318982,
+    "task": "Write 1,000 subtitles"
+   },
+   {
+    "blood_ms": 0.001419554107853782,
+    "high": 1.8256506913890447,
+    "low": 1.6785652982806345,
+    "original_ms": 0.002453787274453941,
+    "speedup": 1.7285619906125396,
+    "task": "Read one time"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "3.5.3"
+ },
+ "second": {
+  "blood_tests": 5,
+  "cases": 3105,
+  "failed": 0,
+  "refused": 2
+ },
+ "test": {
+  "blood_tests": 5,
+  "cases": 3147,
+  "failed": 0,
+  "refused": 2
+ }
+}

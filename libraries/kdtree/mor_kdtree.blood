@@ -1,0 +1,205 @@
+/// A balanced k-d tree, after the Python library kdtree. The tree is only an order of the points: the root is the middle
+/// one, and the two halves next to it are its subtrees. The caller keeps that order and the coordinates.
+namespace mor_kdtree
+
+@derive(Copy) priv struct Key { value: f64, at: u32, item: u32 }
+
+/// Sorts `items` so that they form a tree. `keys` is scratch space of the same length.
+priv fn arrange(points: [f64], dims: u64, axis: u64, mut items: [u32], mut keys: [Key]) {
+    let n = items.len()
+    if n < 2 { return }
+    for i in 0..n { keys[i] = Key { value: points[items[i].to_u64() * dims + axis], at: i.to_u32(), item: items[i] } }
+    std.slice.sort_unstable_by(mut keys) { (a: Key, b: Key) -> Ordering =>
+        if a.value < b.value { .Less } else if a.value > b.value { .Greater } else { a.at.cmp(b.at) }
+    }
+    for i in 0..n { items[i] = keys[i].item }
+    let middle = n / 2
+    arrange(points, dims, (axis + 1) % dims, mut items[0..middle], mut keys[0..middle])
+    arrange(points, dims, (axis + 1) % dims, mut items[middle + 1..n], mut keys[middle + 1..n])
+}
+
+fn build(points: [f64], dims: u64, axis: u64, mut items: [u32]) -> i64 {
+    if dims == 0 || axis >= dims || points.len() != items.len() * dims { return -1 }
+    for i in 0..items.len() { items[i] = i.to_u32() }
+    let keys: Vec<Key> = Vec.filled<Key>(items.len(), Key { value: 0.0, at: 0, item: 0 })
+    arrange(points, dims, axis, mut items, mut keys)
+    1
+}
+
+@export("kdtree_create")
+pub fn create(points: [f64], dims: u64, axis: u64, mut items: [u32]) -> i64 { build(points, dims, axis, mut items) }
+
+priv fn square(x: f64) -> f64 { x * x }
+
+/// `tree` holds the coordinates in tree order.
+priv fn distance(tree: [f64], node: u64, point: [f64]) -> f64 {
+    let total: f64 = 0.0
+    for k in 0..point.len() { total += square(tree[node * point.len() + k] - point[k]) }
+    total
+}
+
+@derive(Copy) priv struct Found { distance: f64, turn: u64, node: u64 }
+
+/// True if `a` is the worse one: further away, or as far and seen earlier.
+priv fn worse(a: Found, b: Found) -> bool {
+    a.distance > b.distance || (a.distance == b.distance && a.turn < b.turn)
+}
+
+/// Keeps the worst one at the front, as a heap.
+priv fn add(mut heap: Vec<Found>, k: u64, item: Found) {
+    if heap.len() < k {
+        heap.push(item)
+        let i = heap.len() - 1
+        while i > 0 && worse(heap[i], heap[(i - 1) / 2]) {
+            std.slice.swap(mut heap, i, (i - 1) / 2)
+            i = (i - 1) / 2
+        }
+    } else if item.distance < heap[0].distance {
+        heap[0] = item
+        let i: u64 = 0
+        while true {
+            let top = i
+            if 2 * i + 1 < k && worse(heap[2 * i + 1], heap[top]) { top = 2 * i + 1 }
+            if 2 * i + 2 < k && worse(heap[2 * i + 2], heap[top]) { top = 2 * i + 2 }
+            if top == i { break }
+            std.slice.swap(mut heap, i, top)
+            i = top
+        }
+    }
+}
+
+priv fn nearest(tree: [f64], point: [f64], k: u64, from: u64, to: u64, axis: u64, mut heap: Vec<Found>, mut turn: u64) {
+    if from >= to { return }
+    let node = from + (to - from) / 2
+    add(mut heap, k, Found { distance: distance(tree, node, point), turn, node })
+    turn += 1
+    let plane = tree[node * point.len() + axis]
+    let next = (axis + 1) % point.len()
+    let left = point[axis] < plane
+    if left {
+        nearest(tree, point, k, from, node, next, mut heap, mut turn)
+    } else {
+        nearest(tree, point, k, node + 1, to, next, mut heap, mut turn)
+    }
+    if square(plane - point[axis]) < heap[0].distance || heap.len() < k {
+        if left {
+            nearest(tree, point, k, node + 1, to, next, mut heap, mut turn)
+        } else {
+            nearest(tree, point, k, from, node, next, mut heap, mut turn)
+        }
+    }
+}
+
+/// The k nearest nodes, nearest first, with their squared distances.
+@export("kdtree_nearest")
+pub fn export_nearest(tree: [f64], axis: u64, point: [f64], k: u64, mut nodes: [u64], mut distances: [f64]) -> i64 {
+    let heap: Vec<Found> = []
+    let turn: u64 = 0
+    nearest(tree, point, k, 0, tree.len() / point.len(), axis, mut heap, mut turn)
+    std.slice.sort_unstable_by(mut heap) { (a: Found, b: Found) -> Ordering =>
+        if a.distance < b.distance { .Less } else if a.distance > b.distance { .Greater } else { b.turn.cmp(a.turn) }
+    }
+    for i in 0..heap.len() {
+        nodes[i] = heap[i].node
+        distances[i] = heap[i].distance
+    }
+    heap.len().to_i64()
+}
+
+priv fn within(tree: [f64], point: [f64], limit: f64, from: u64, to: u64, axis: u64, mut found: Vec<u64>) {
+    if from >= to { return }
+    let node = from + (to - from) / 2
+    if distance(tree, node, point) < limit { found.push(node) }
+    let plane = tree[node * point.len() + axis]
+    let near = square(plane - point[axis]) < limit
+    let next = (axis + 1) % point.len()
+    if point[axis] <= plane || near { within(tree, point, limit, from, node, next, mut found) }
+    if point[axis] >= plane || near { within(tree, point, limit, node + 1, to, next, mut found) }
+}
+
+priv fn copy_nodes(found: Vec<u64>, mut out: [u64]) -> i64 {
+    if found.len() <= out.len() { for i in 0..found.len() { out[i] = found[i] } }
+    found.len().to_i64()
+}
+
+/// All nodes with a squared distance below `limit`.
+@export("kdtree_within")
+pub fn export_within(tree: [f64], axis: u64, point: [f64], limit: f64, mut out: [u64]) -> i64 {
+    let found: Vec<u64> = []
+    within(tree, point, limit, 0, tree.len() / point.len(), axis, mut found)
+    copy_nodes(found, mut out)
+}
+
+priv fn inside(tree: [f64], low: [f64], high: [f64], from: u64, to: u64, axis: u64, mut found: Vec<u64>) {
+    if from >= to { return }
+    let node = from + (to - from) / 2
+    let all = true
+    for k in 0..low.len() {
+        let x = tree[node * low.len() + k]
+        if !(low[k] <= x && x <= high[k]) { all = false }
+    }
+    if all { found.push(node) }
+    let plane = tree[node * low.len() + axis]
+    let next = (axis + 1) % low.len()
+    // The original takes the right half first.
+    if plane <= high[axis] { inside(tree, low, high, node + 1, to, next, mut found) }
+    if plane >= low[axis] { inside(tree, low, high, from, node, next, mut found) }
+}
+
+/// All nodes in the box between two corners.
+@export("kdtree_range")
+pub fn export_range(tree: [f64], axis: u64, low: [f64], high: [f64], mut out: [u64]) -> i64 {
+    if low.len() != high.len() { return -1 }
+    for k in 0..low.len() { if low[k] > high[k] { return -1 } }
+    let found: Vec<u64> = []
+    inside(tree, low, high, 0, tree.len() / low.len(), axis, mut found)
+    copy_nodes(found, mut out)
+}
+
+priv fn grid() -> Vec<f64> {
+    let points: Vec<f64> = []
+    for i in 0..100u64 {
+        points.push((i * 37 % 100).to_f64())
+        points.push((i * 61 % 100).to_f64())
+    }
+    let items: [u32; 100] = [0; 100]
+    assert build(points, 2, 0, mut items) == 1
+    [points[items[i / 2].to_u64() * 2 + i % 2] for i in 0..200u64]
+}
+
+test "finds the same as looking at every point" {
+    let tree = grid()
+    for q in 0..50u64 {
+        let point: [f64; 2] = [(q * 13 % 100).to_f64() + 0.5, (q * 29 % 100).to_f64()]
+        let best = std.f64.INFINITY
+        let near: u64 = 0
+        for node in 0..100u64 {
+            let d = distance(tree, node, point)
+            if d < best { best = d }
+            if d < 300.0 { near += 1 }
+        }
+        let nodes: [u64; 3] = [0; 3]
+        let distances: [f64; 3] = [0.0; 3]
+        assert export_nearest(tree, 0, point, 3, mut nodes, mut distances) == 3
+        assert distances[0] == best
+        assert distances[0] <= distances[1] && distances[1] <= distances[2]
+        let out: [u64; 100] = [0; 100]
+        assert export_within(tree, 0, point, 300.0, mut out) == near.to_i64()
+    }
+}
+
+test "a box around everything" {
+    let tree = grid()
+    let out: [u64; 100] = [0; 100]
+    assert export_range(tree, 0, [0.0, 0.0], [100.0, 100.0], mut out) == 100
+    assert export_range(tree, 0, [0.0, 0.0], [0.0, 0.0], mut out) == 1
+}
+
+test "refuses a box with swapped corners, and points without coordinates" {
+    let out: [u64; 1] = [0]
+    let tree: [f64; 2] = [1.0, 2.0]
+    assert export_range(tree, 0, [5.0, 5.0], [1.0, 9.0], mut out) == -1
+    let none: [f64; 0] = []
+    let items: [u32; 0] = []
+    assert create(none, 0, 0, mut items) == -1
+}

@@ -1,0 +1,45 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.015705575555555556,
+    "high": 2266.1645833923008,
+    "low": 2033.4650306322164,
+    "original_ms": 33.670806,
+    "speedup": 2143.875968180585,
+    "task": "Encrypt 1 KB with DES in CBC mode"
+   },
+   {
+    "blood_ms": 0.0028588095465393796,
+    "high": 290.47844858935173,
+    "low": 245.48679578574243,
+    "original_ms": 0.756303,
+    "speedup": 264.5517260551732,
+    "task": "Encrypt 8 bytes with Triple DES"
+   },
+   {
+    "blood_ms": 0.00348029633401222,
+    "high": 18.493926707695312,
+    "low": 17.029834692662313,
+    "original_ms": 0.06192524576271186,
+    "speedup": 17.79309570783648,
+    "task": "Set up a DES key"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "2.0.1"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 360,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 360,
+  "failed": 0,
+  "refused": 0
+ }
+}

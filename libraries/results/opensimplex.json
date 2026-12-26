@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.5724745625,
+    "high": 20.966030472765,
+    "low": 18.876201524388694,
+    "original_ms": 10.908164,
+    "speedup": 19.054408203508608,
+    "task": "500 points in 2D, one call each"
+   },
+   {
+    "blood_ms": 0.16600260784313725,
+    "high": 333.19919252570406,
+    "low": 309.3209697905243,
+    "original_ms": 53.014338,
+    "speedup": 319.3584648386696,
+    "task": "A 64 x 64 texture with noise2array"
+   },
+   {
+    "blood_ms": 0.49238875,
+    "high": 60.221106234958434,
+    "low": 51.65548042860788,
+    "original_ms": 27.789955,
+    "speedup": 56.4390534917786,
+    "task": "300 points in 4D, one call each"
+   },
+   {
+    "blood_ms": 0.0025121437632135307,
+    "high": 344.8404884785755,
+    "low": 312.29856805504596,
+    "original_ms": 0.8090126,
+    "speedup": 322.04072547389256,
+    "task": "Prepare a seed"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "0.4.5.1"
+ },
+ "second": {
+  "blood_tests": 3,
+  "cases": 555,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 3,
+  "cases": 555,
+  "failed": 0,
+  "refused": 0
+ }
+}

@@ -1,0 +1,320 @@
+/// Peaks, onsets, sequences and abrupt changes in a signal, after the Python library detecta.
+namespace mor_detecta
+
+@derive(Copy) pub struct Peak { height: f64, order: u64 }
+
+/// The sum in the order in which NumPy adds, because the order changes the last digits.
+priv fn pairwise(x: [f64]) -> f64 {
+    let n = x.len()
+    if n < 8 {
+        let r: f64 = 0.0
+        for v in x { r += v }
+        return r
+    }
+    if n <= 128 {
+        let r: [f64; 8] = [0.0; 8]
+        for k in 0..8u64 { r[k] = x[k] }
+        let i: u64 = 8
+        while i < n - n % 8 {
+            for k in 0..8u64 { r[k] += x[i + k] }
+            i += 8
+        }
+        let sum = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]))
+        while i < n {
+            sum += x[i]
+            i += 1
+        }
+        return sum
+    }
+    let half = n / 2
+    half -= half % 8
+    pairwise(x[0..half]) + pairwise(x[half..])
+}
+
+fn mean(x: [f64]) -> f64 {
+    let sum: f64 = 0.0
+    let at: u64 = 0
+    while at < x.len() {
+        let end = std.num.min(at + 8192, x.len())
+        sum += pairwise(x[at..end])
+        at = end
+    }
+    sum / x.len().to_f64()
+}
+
+/// Bits of `edges`: 1 for the rising and 2 for the falling edge of a flat peak. 0 leaves flat peaks out.
+/// `.None` if two peaks of the same height are too close, because the original then depends on an unstable sort.
+fn peaks(signal: [f64], minimum: f64, distance: f64, threshold: f64, edges: i64, same_height: bool, valley: bool) -> Option<Vec<u64>> {
+    let found: Vec<u64> = []
+    let n = signal.len()
+    if n < 3 { return .Some(found) }
+    let x: Vec<f64> = Vec.with_capacity<f64>(n)
+    let gaps = false
+    for v in signal {
+        gaps = gaps || v.is_nan()
+        x.push(if valley { -v } else { v })
+    }
+    let rise: f64 = x[1] - x[0]
+    if gaps && rise.is_nan() { rise = std.f64.INFINITY }
+    for i in 1..n - 1 {
+        let next = x[i + 1] - x[i]
+        if gaps && next.is_nan() { next = std.f64.INFINITY }
+        let hit = if edges == 0 { next < 0.0 && rise > 0.0 }
+            else { (edges & 1 == 1 && next <= 0.0 && rise > 0.0) || (edges & 2 == 2 && next < 0.0 && rise >= 0.0) }
+        rise = next
+        if !hit { continue }
+        if gaps && (x[i - 1].is_nan() || x[i].is_nan() || x[i + 1].is_nan()) { continue }
+        if x[i] < minimum || (x[i].is_nan() && !minimum.is_nan()) { continue }
+        if threshold > 0.0 {
+            let a = x[i] - x[i - 1]
+            let b = x[i] - x[i + 1]
+            if !a.is_nan() && !b.is_nan() && std.num.min(a, b) < threshold { continue }
+        }
+        found.push(i)
+    }
+    if found.len() < 2 || !(distance > 1.0) { return .Some(found) }
+    let order: Vec<Peak> = [Peak { height: x[found[k]], order: k } for k in 0..found.len()]
+    order.sort_by { (a: Peak, b: Peak) -> Ordering => if a.height > b.height { Ordering.Less } else if a.height < b.height { Ordering.Greater } else { Ordering.Equal } }
+    let gone: Vec<bool> = Vec.filled<bool>(found.len(), false)
+    for p in order {
+        if gone[p.order] { continue }
+        let at = found[p.order]
+        for side in 0..2 {
+            let k = p.order
+            while true {
+                if side == 0 {
+                    if k == 0 { break }
+                    k -= 1
+                } else {
+                    k += 1
+                    if k == found.len() { break }
+                }
+                let far = if side == 0 { at - found[k] } else { found[k] - at }
+                if far.to_f64() > distance { break }
+                if gone[k] { continue }
+                if x[found[k]] < p.height { gone[k] = true }
+                else if !same_height { return .None }
+            }
+        }
+    }
+    let kept: Vec<u64> = []
+    for k in 0..found.len() { if !gone[k] { kept.push(found[k]) } }
+    .Some(kept)
+}
+
+@export("detecta_peaks")
+pub fn export_peaks(x: [f64], minimum: f64, distance: f64, threshold: f64, edges: i64, same_height: bool, valley: bool, mut out: [i64]) -> i64 {
+    let .Some(found) = peaks(x, minimum, distance, threshold, edges, same_height, valley) else { return -2 }
+    for i in 0..found.len() { out[i] = found[i].to_i64() }
+    found.len().to_i64()
+}
+
+/// Writes the first and last index of each event. Returns how many numbers it wrote.
+@export("detecta_onset")
+pub fn export_onset(x: [f64], threshold: f64, above: f64, below: f64, second: bool, threshold2: f64, above2: f64, mut out: [i64]) -> i64 {
+    let n: u64 = 0
+    let first: i64 = -1
+    let last: i64 = 0
+    let high: u64 = 0
+    for i in 0..x.len() + 1 {
+        let ended = i == x.len()
+        let v = if ended { 0.0 } else if x[i].is_nan() { std.f64.NEG_INFINITY } else { x[i] }
+        if !ended && !(v >= threshold) { continue }
+        let at = i.to_i64()
+        if first >= 0 && (ended || (at - last).to_f64() > below + 1.0) {
+            if (last - first).to_f64() >= above - 1.0 && !(second && high.to_f64() < above2) {
+                out[n] = first
+                out[n + 1] = last
+                n += 2
+            }
+            first = -1
+        }
+        if ended { break }
+        if first < 0 {
+            first = at
+            high = 0
+        } else if second {
+            // Values inside an event that are below the first threshold count too.
+            for k in (last + 1).to_u64()..i { if x[k] >= threshold2 || (x[k].is_nan() && threshold2 == std.f64.NEG_INFINITY) { high += 1 } }
+        }
+        if v >= threshold2 { high += 1 }
+        last = at
+    }
+    n.to_i64()
+}
+
+/// Runs of `value` with at least `shortest` items. Marks them, or writes the first and last index of each.
+@export("detecta_seq")
+pub fn export_seq(x: [f64], value: f64, shortest: f64, mut marks: [u8], mut ends: [i64]) -> i64 {
+    let n: u64 = 0
+    let from: u64 = 0
+    while from < x.len() {
+        if !(x[from] == value || (value.is_nan() && x[from].is_nan())) {
+            from += 1
+            continue
+        }
+        let to = from + 1
+        while to < x.len() && (x[to] == value || (value.is_nan() && x[to].is_nan())) { to += 1 }
+        if (to - from).to_f64() >= shortest {
+            if ends.len() > 0 {
+                ends[n] = from.to_i64()
+                ends[n + 1] = to.to_i64() - 1
+                n += 2
+            } else {
+                for i in from..to { marks[i] = 1 }
+            }
+        }
+        from = to
+    }
+    n.to_i64()
+}
+
+@derive(Copy) pub struct Alarm { at: u64, start: u64, up: bool }
+@derive(Copy) pub struct Setup { threshold: f64, drift: f64, reference: i64, level: f64, alpha: f64, baseline: u64 }
+
+priv const PREVIOUS: i64 = 0
+priv const RESIDUAL: i64 = 1
+priv const RUN_MEAN: i64 = 2
+priv const MEAN: i64 = 3
+priv const FIXED: i64 = 4
+
+priv fn restart(x: [f64], i: u64, s: Setup) -> f64 {
+    if s.reference == MEAN { mean(x[i..i + std.num.min(s.baseline, x.len() - i)]) } else { x[i] }
+}
+
+fn cusum(x: [f64], s: Setup) -> Vec<Alarm> {
+    let out: Vec<Alarm> = []
+    if x.len() == 0 { return out }
+    let (up, down): (f64, f64) = (0.0, 0.0)
+    let (up_start, down_start): (u64, u64) = (0, 0)
+    let level = if s.reference == FIXED { s.level } else { restart(x, 0, s) }
+    let count: f64 = 1.0
+    for i in 1..x.len() {
+        let change = x[i] - (if s.reference == PREVIOUS { x[i - 1] } else { level })
+        up = up + change - s.drift
+        down = down - change - s.drift
+        if up < 0.0 {
+            up = 0.0
+            up_start = i
+        }
+        if down < 0.0 {
+            down = 0.0
+            down_start = i
+        }
+        count += 1.0
+        if s.reference == RESIDUAL {
+            let share = 1.0 / count
+            level = level + (if share > s.alpha { share } else { s.alpha }) * (x[i] - level)
+        } else if s.reference == RUN_MEAN {
+            level = level + (x[i] - level) / count
+        }
+        if up > s.threshold || down > s.threshold {
+            let rising = up > s.threshold
+            out.push(Alarm { at: i, start: if rising { up_start } else { down_start }, up: rising })
+            up = 0.0
+            down = 0.0
+            if s.reference != PREVIOUS {
+                up_start = i
+                down_start = i
+                if s.reference != FIXED {
+                    level = restart(x, i, s)
+                    count = 1.0
+                }
+            }
+        }
+    }
+    out
+}
+
+/// One alarm for each start, sorted by start.
+priv fn unique(alarms: [Alarm]) -> Vec<Alarm> {
+    let sorted: Vec<Alarm> = alarms.to_vec()
+    sorted.sort_by { (a: Alarm, b: Alarm) -> Ordering => if a.start < b.start || (a.start == b.start && a.at < b.at) { Ordering.Less } else if a.start == b.start && a.at == b.at { Ordering.Equal } else { Ordering.Greater } }
+    let out: Vec<Alarm> = []
+    for a in sorted {
+        if out.len() == 0 || out[out.len() - 1].start != a.start { out.push(a) }
+    }
+    out
+}
+
+/// Writes the alarms, the starts and, with `ending`, the ends and the sizes of the changes. Returns how many there are.
+@export("detecta_cusum")
+pub fn export_cusum(x: [f64], threshold: f64, drift: f64, reference: i64, level: f64, alpha: f64, baseline: u64, ending: bool,
+    mut at: [i64], mut start: [i64], mut end: [i64], mut size: [f64]) -> i64 {
+    let s = Setup { threshold, drift, reference, level, alpha, baseline }
+    let found = cusum(x, s)
+    if ending {
+        found = unique(found)
+        let back = Setup { reference: if reference == FIXED { MEAN } else { reference }, ..s }
+        let begin: u64 = 0
+        for k in 0..found.len() {
+            let a = found[k]
+            let stop = if k + 1 < found.len() { found[k + 1].start } else { x.len() }
+            let part: Vec<f64> = x[begin..stop].to_vec()
+            part.reverse()
+            let last = std.num.min(a.at, stop - 1)
+            let better = false
+            for b in cusum(part, back) {
+                let f = stop - 1 - b.start
+                if b.up != a.up && f >= a.start && (!better || f < last) {
+                    last = f
+                    better = true
+                }
+            }
+            end[k] = last.to_i64()
+            size[k] = mean(x[last..stop]) - mean(x[begin..a.start + 1])
+            begin = last
+        }
+    }
+    for k in 0..found.len() {
+        at[k] = found[k].at.to_i64()
+        start[k] = found[k].start.to_i64()
+    }
+    found.len().to_i64()
+}
+
+priv const LOW: f64 = std.f64.NEG_INFINITY
+
+test "peaks of the original's examples" {
+    let x: [f64; 11] = [0.0, 1.0, 0.0, 2.0, 0.0, 3.0, 0.0, 2.0, 0.0, 1.0, 0.0]
+    let out: [i64; 11] = [0; 11]
+    assert export_peaks(x, LOW, 2.0, 0.0, 1, false, false, mut out) == 3
+    assert out[0] == 1 && out[1] == 5 && out[2] == 9
+    let flat: [f64; 7] = [0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0]
+    assert export_peaks(flat, LOW, 1.0, 0.0, 3, false, false, mut out) == 4
+    assert out[0] == 1 && out[1] == 2 && out[2] == 4 && out[3] == 5
+    let steps: [f64; 8] = [-2.0, 1.0, -2.0, 2.0, 1.0, 1.0, 3.0, 0.0]
+    assert export_peaks(steps, LOW, 1.0, 2.0, 1, false, false, mut out) == 2
+    assert out[0] == 1 && out[1] == 6
+}
+
+test "two equal peaks that are too close" {
+    let x: [f64; 5] = [0.0, 1.0, 0.0, 1.0, 0.0]
+    let out: [i64; 5] = [0; 5]
+    assert export_peaks(x, LOW, 2.0, 0.0, 1, false, false, mut out) == -2
+    assert export_peaks(x, LOW, 2.0, 0.0, 1, true, false, mut out) == 2
+}
+
+test "onsets of the original's example" {
+    let x: [f64; 13] = [0.0, 0.0, 2.0, 0.0, std.f64.NAN, 0.0, 2.0, 3.0, 3.0, 0.0, 1.0, 1.0, 0.0]
+    let out: [i64; 13] = [0; 13]
+    assert export_onset(x, 1.0, 1.0, 0.0, false, 0.0, 1.0, mut out) == 6
+    assert out[0] == 2 && out[1] == 2 && out[2] == 6 && out[3] == 8 && out[4] == 10 && out[5] == 11
+}
+
+test "sequences of the original's example" {
+    let x: [f64; 12] = [1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+    let none: [u8; 0] = []
+    let ends: [i64; 14] = [0; 14]
+    assert export_seq(x, 0.0, 2.0, mut none, mut ends) == 4
+    assert ends[0] == 1 && ends[1] == 3 && ends[2] == 9 && ends[3] == 11
+}
+
+test "one step up" {
+    let x: [f64; 8] = [0.0, 0.0, 0.0, 0.0, 5.0, 5.0, 5.0, 5.0]
+    let (a, b, c): ([i64; 8], [i64; 8], [i64; 8]) = ([0; 8], [0; 8], [0; 8])
+    let size: [f64; 8] = [0.0; 8]
+    assert export_cusum(x, 1.0, 0.5, PREVIOUS, 0.0, 0.05, 5, true, mut a, mut b, mut c, mut size) == 1
+    assert a[0] == 4 && b[0] == 3 && c[0] == 4
+    assert size[0] == 5.0
+}

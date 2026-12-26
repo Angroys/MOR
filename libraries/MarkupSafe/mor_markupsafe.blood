@@ -1,0 +1,108 @@
+/// HTML escaping, after the Python library MarkupSafe.
+namespace mor_markupsafe
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+priv fn special(b: u8) -> bool { b == '&' || b == '<' || b == '>' || b == '\'' || b == '"' }
+
+fn escape(text: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(text.len() + text.len() / 8 + 16)
+    let start: u64 = 0
+    for i in 0..text.len() {
+        let b = text[i]
+        if special(b) {
+            out.push_bytes(text[start..i])
+            if b == '&' { out.push_bytes(b"&amp;") }
+            else if b == '<' { out.push_bytes(b"&lt;") }
+            else if b == '>' { out.push_bytes(b"&gt;") }
+            else if b == '\'' { out.push_bytes(b"&#39;") }
+            else { out.push_bytes(b"&#34;") }
+            start = i + 1
+        }
+    }
+    out.push_bytes(text[start..text.len()])
+    out
+}
+
+/// Length in bytes of the white space at `i` as Python's `str.split` sees it, or 0.
+priv fn space_at(t: [u8], i: u64) -> u64 {
+    let b = t[i]
+    if b == ' ' || (b >= 9 && b <= 13) || (b >= 28 && b <= 31) { return 1 }
+    if b == 0xc2 && i + 1 < t.len() && (t[i + 1] == 0x85 || t[i + 1] == 0xa0) { return 2 }
+    if b < 0xe1 || i + 2 >= t.len() { return 0 }
+    let c = t[i + 1]
+    let d = t[i + 2]
+    if b == 0xe1 && c == 0x9a && d == 0x80 { return 3 }
+    if b == 0xe2 && c == 0x80 && (d <= 0x8a || d == 0xa8 || d == 0xa9 || d == 0xaf) { return 3 }
+    if b == 0xe2 && c == 0x81 && d == 0x9f { return 3 }
+    if b == 0xe3 && c == 0x80 && d == 0x80 { return 3 }
+    0
+}
+
+/// Removes tags and comments and joins white space. `.None` if an entity is left, which needs the HTML entity table.
+fn striptags(t: [u8]) -> Option<Vec<u8>> {
+    let kept: Vec<u8> = Vec.with_capacity<u8>(t.len())
+    let pos: u64 = 0
+    while true {
+        let start = std.bytes.find_byte(t, pos, t.len(), '<')
+        if start == t.len() { break }
+        let end: u64 = t.len()
+        if start + 4 <= t.len() && t[start..start + 4] == b"<!--" {
+            end = std.bytes.find(t, start + 4, t.len(), b"-->")
+            if end == t.len() { break }
+            end += 3
+        } else {
+            end = std.bytes.find_byte(t, start, t.len(), '>')
+            if end == t.len() { break }
+            end += 1
+        }
+        kept.push_bytes(t[pos..start])
+        pos = end
+    }
+    kept.push_bytes(t[pos..t.len()])
+    let out: Vec<u8> = Vec.with_capacity<u8>(kept.len())
+    let gap = false
+    let i: u64 = 0
+    while i < kept.len() {
+        let n = space_at(kept, i)
+        if n > 0 {
+            gap = true
+            i += n
+        } else {
+            // `&` before these, or at the end, never starts an entity.
+            if kept[i] == '&' && i + 1 < kept.len() && space_at(kept, i + 1) == 0 && kept[i + 1] != '&'
+                && kept[i + 1] != '<' && kept[i + 1] != ';' { return .None }
+            if gap && out.len() > 0 { out.push(' ') }
+            gap = false
+            out.push(kept[i])
+            i += 1
+        }
+    }
+    .Some(out)
+}
+
+@export("markupsafe_escape")
+pub fn export_escape(text: [u8], mut out: [u8]) -> i64 { copy_out(escape(text), mut out) }
+
+@export("markupsafe_striptags")
+pub fn export_striptags(text: [u8], mut out: [u8]) -> i64 {
+    match striptags(text) { .Some(v) => copy_out(v, mut out), .None => -2 }
+}
+
+test "escapes the five characters" {
+    assert escape(b"<a href=\"x\">it's & co</a>") == b"&lt;a href=&#34;x&#34;&gt;it&#39;s &amp; co&lt;/a&gt;"
+}
+
+test "leaves other text alone" {
+    assert escape(b"plain text") == b"plain text"
+    assert escape(b"").len() == 0
+}
+
+test "strips tags, comments and white space" {
+    let .Some(v) = striptags(b" <b>one</b>\n <!-- <i> --> two ") else { assert false; return }
+    assert v == b"one two"
+    assert striptags(b"a &amp; b").is_none()
+}

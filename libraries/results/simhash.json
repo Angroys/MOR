@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.1613972857142856,
+    "high": 10.518348221732907,
+    "low": 9.643194924986766,
+    "original_ms": 11.820345,
+    "speedup": 10.177692978445545,
+    "task": "Fingerprint 10 texts of 200 words"
+   },
+   {
+    "blood_ms": 1.4879254,
+    "high": 7.586007794575311,
+    "low": 7.172070879060001,
+    "original_ms": 10.912132,
+    "speedup": 7.333789718221088,
+    "task": "Fingerprint a text of 2000 words in many scripts"
+   },
+   {
+    "blood_ms": 0.578019,
+    "high": 4.754757811086195,
+    "low": 3.563297196708671,
+    "original_ms": 2.4024003333333335,
+    "speedup": 4.156265336145237,
+    "task": "Fingerprint 10 lists of 150 features"
+   },
+   {
+    "blood_ms": 0.440197,
+    "high": 2.2988359082500445,
+    "low": 2.18286269880141,
+    "original_ms": 0.969555125,
+    "speedup": 2.2025482340861022,
+    "task": "Compare 399 pairs of fingerprints"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "2.1.2"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 456,
+  "failed": 0,
+  "refused": 3
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 455,
+  "failed": 0,
+  "refused": 4
+ }
+}

@@ -1,0 +1,110 @@
+/// Great-circle distances, after the Python library haversine.
+namespace mor_haversine
+
+priv const RAD: f64 = 3.141592653589793 / 180.0
+priv const DEG: f64 = 180.0 / 3.141592653589793
+
+/// Python's `%` for floats: the result has the sign of `m`.
+priv fn python_mod(x: f64, m: f64) -> f64 {
+    let r = x % m
+    if r != 0.0 { if (m < 0.0) != (r < 0.0) { r + m } else { r } } else { std.f64.copysign(0.0, m) }
+}
+
+priv fn normalize(lat_in: f64, lon_in: f64) -> (f64, f64) {
+    let lat = python_mod(lat_in + 90.0, 360.0) - 90.0
+    let lon = lon_in
+    if lat > 90.0 {
+        lat = 180.0 - lat
+        lon = lon + 180.0
+    }
+    (lat, python_mod(lon + 180.0, 360.0) - 180.0)
+}
+
+priv fn outside(lat: f64, lon: f64) -> bool { lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0 }
+
+priv fn distance(lat1_in: f64, lng1: f64, lat2_in: f64, lng2: f64) -> f64 {
+    let lat1 = lat1_in * RAD
+    let lat2 = lat2_in * RAD
+    let s = std.f64.sin((lat2 - lat1) * 0.5)
+    let t = std.f64.sin((lng2 * RAD - lng1 * RAD) * 0.5)
+    let d = s * s + std.f64.cos(lat1) * std.f64.cos(lat2) * (t * t)
+    // More than 1 is a domain error in the original.
+    if d > 1.0 { return -2.0 }
+    2.0 * std.f64.asin(d.sqrt())
+}
+
+/// Mode 0 takes the points as they are, 1 checks their range, 2 normalizes them. A negative result is an error.
+@export("haversine_distance")
+pub fn export_distance(lat1: f64, lng1: f64, lat2: f64, lng2: f64, radius: f64, mode: u64) -> f64 {
+    let (a, b, c, d) = (lat1, lng1, lat2, lng2)
+    if mode == 2 {
+        let (e, f) = normalize(a, b)
+        let (g, h) = normalize(c, d)
+        a = e
+        b = f
+        c = g
+        d = h
+    } else if mode == 1 && (outside(a, b) || outside(c, d)) { return -1.0 }
+    if a.is_infinite() || b.is_infinite() || c.is_infinite() || d.is_infinite() { return -2.0 }
+    let r = distance(a, b, c, d)
+    if r < 0.0 { r } else { radius * r }
+}
+
+/// Distances between rows of latitude and longitude. With `comb`, every point of `b` against every point of `a`.
+/// Returns 1, or -1 if a point is out of range.
+@export("haversine_vector")
+pub fn export_vector(a: [f64], b: [f64], radius: f64, comb: bool, check: bool, mut out: [f64]) -> i64 {
+    if check {
+        for i in 0..a.len() / 2 { if outside(a[2 * i], a[2 * i + 1]) { return -1 } }
+        for i in 0..b.len() / 2 { if outside(b[2 * i], b[2 * i + 1]) { return -1 } }
+    }
+    let n = a.len() / 2
+    let rows = if comb { b.len() / 2 } else { 1 }
+    for row in 0..rows {
+        for i in 0..n {
+            let j = if comb { row } else { i }
+            let r = distance(a[2 * i], a[2 * i + 1], b[2 * j], b[2 * j + 1])
+            out[row * n + i] = if r < 0.0 { std.f64.NAN } else { radius * r }
+        }
+    }
+    1
+}
+
+@export("haversine_inverse")
+pub fn export_inverse(lat_in: f64, lng_in: f64, direction: f64, d: f64, normal: bool, mut out: [f64]) -> i64 {
+    if lat_in.is_infinite() || lng_in.is_infinite() || direction.is_infinite() || d.is_infinite() { return -1 }
+    let lat = lat_in * RAD
+    let lng = lng_in * RAD
+    let cos_d = std.f64.cos(d)
+    let sin_d = std.f64.sin(d)
+    let sin_lat = std.f64.sin(lat)
+    let sin_d_cos_lat = sin_d * std.f64.cos(lat)
+    let s = cos_d * sin_lat + sin_d_cos_lat * std.f64.cos(direction)
+    if s > 1.0 || s < -1.0 { return -1 }
+    let lat2 = std.f64.asin(s)
+    let lng2 = lng + std.f64.atan2(std.f64.sin(direction) * sin_d_cos_lat, cos_d - sin_lat * std.f64.sin(lat2))
+    let (x, y) = if normal { normalize(lat2 * DEG, lng2 * DEG) } else { (lat2 * DEG, lng2 * DEG) }
+    out[0] = x
+    out[1] = y
+    1
+}
+
+test "Lyon to Paris" {
+    let km = export_distance(45.7597, 4.8422, 48.8567, 2.3508, 6371.0088, 1)
+    assert (km - 392.2172595594006).abs() < 0.000001
+}
+
+test "range check and normalizing" {
+    assert export_distance(91.0, 0.0, 0.0, 0.0, 1.0, 1) == -1.0
+    let a = export_distance(100.0, 370.0, 0.0, 0.0, 1.0, 2)
+    let b = export_distance(80.0, -170.0, 0.0, 0.0, 1.0, 1)
+    assert (a - b).abs() < 0.000000000001
+}
+
+test "same point, and one step and back" {
+    assert export_distance(1.0, 2.0, 1.0, 2.0, 6371.0, 1) == 0.0
+    let out: [f64; 2] = [0.0; 2]
+    assert export_inverse(0.0, 0.0, 0.0, 0.5, false, mut out) == 1
+    assert (out[0] - 0.5 * DEG).abs() < 0.000000000001
+    assert out[1] == 0.0
+}

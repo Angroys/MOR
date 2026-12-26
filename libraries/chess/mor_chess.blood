@@ -1,0 +1,583 @@
+/// Legal chess moves, after the Python library chess (python-chess). Moves come out in the same order as there.
+/// Square 0 is a1, 7 is h1 and 63 is h8. Bit n of a set stands for square n.
+namespace mor_chess
+
+priv const ALL: u64 = 0xffff_ffff_ffff_ffff
+priv const FILE_A: u64 = 0x0101_0101_0101_0101
+priv const RANK_1: u64 = 0xff
+priv const RANK_8: u64 = 0xff00_0000_0000_0000
+
+/// A move: from, to << 6 and the promotion << 12 (2 knight, 3 bishop, 4 rook, 5 queen).
+priv fn move_of(from: u64, to: u64) -> u32 { (from | (to << 6)).to_u32() }
+
+@derive(Copy) pub struct Board {
+    pub pawns: u64, pub knights: u64, pub bishops: u64, pub rooks: u64, pub queens: u64, pub kings: u64,
+    pub white: u64, pub black: u64,
+    /// The rooks that may still castle.
+    pub castling: u64,
+    /// The square behind a pawn that just moved two steps, or 0.
+    pub ep: u64,
+    pub white_turn: bool,
+}
+
+/// Files and ranks of the eight directions: north, north-east, east, south-east and so on. Opposite ones are 4 apart.
+priv const DX: [i64; 8] = [0, 1, 1, 1, 0, -1, -1, -1]
+priv const DY: [i64; 8] = [1, 1, 0, -1, -1, -1, 0, 1]
+
+priv const RAYS: [u64; 512] = make_rays()
+priv fn make_rays() -> [u64; 512] {
+    let rays: [u64; 512] = [0; 512]
+    for d in 0..8u64 {
+        for square in 0..64u64 {
+            let x = (square % 8).to_i64() + DX[d]
+            let y = (square / 8).to_i64() + DY[d]
+            let set: u64 = 0
+            while x >= 0 && x < 8 && y >= 0 && y < 8 {
+                set = set | (1u64 << (8 * y + x).to_u64())
+                x += DX[d]
+                y += DY[d]
+            }
+            rays[64 * d + square] = set
+        }
+    }
+    rays
+}
+
+priv fn jumps(dx: [i64; 8], dy: [i64; 8]) -> [u64; 64] {
+    let out: [u64; 64] = [0; 64]
+    for square in 0..64u64 {
+        for k in 0..8u64 {
+            let x = (square % 8).to_i64() + dx[k]
+            let y = (square / 8).to_i64() + dy[k]
+            if x >= 0 && x < 8 && y >= 0 && y < 8 { out[square] = out[square] | (1u64 << (8 * y + x).to_u64()) }
+        }
+    }
+    out
+}
+priv const KING: [u64; 64] = jumps([0, 1, 1, 1, 0, -1, -1, -1], [1, 1, 0, -1, -1, -1, 0, 1])
+priv const KNIGHT: [u64; 64] = jumps([1, 2, 2, 1, -1, -2, -2, -1], [2, 1, -1, -2, -2, -1, 1, 2])
+priv const WHITE_PAWN: [u64; 64] = jumps([-1, 1, -1, 1, -1, 1, -1, 1], [1, 1, 1, 1, 1, 1, 1, 1])
+priv const BLACK_PAWN: [u64; 64] = jumps([-1, 1, -1, 1, -1, 1, -1, 1], [-1, -1, -1, -1, -1, -1, -1, -1])
+
+priv fn highest(set: u64) -> u64 { 63 - set.leading_zeros() }
+priv fn bit(square: u64) -> u64 { 1u64 << square }
+priv fn without(set: u64, gone: u64) -> u64 { set & (gone ^ ALL) }
+
+@inline priv fn slide(d: u64, square: u64, occupied: u64) -> u64 {
+    let ray = RAYS[64 * d + square]
+    let hit = ray & occupied
+    if hit == 0 { return ray }
+    let first = if d < 3 || d == 7 { hit.trailing_zeros() } else { highest(hit) }
+    ray ^ RAYS[64 * d + first]
+}
+
+priv fn rook(square: u64, occupied: u64) -> u64 {
+    slide(0, square, occupied) | slide(2, square, occupied) | slide(4, square, occupied) | slide(6, square, occupied)
+}
+
+priv fn bishop(square: u64, occupied: u64) -> u64 {
+    slide(1, square, occupied) | slide(3, square, occupied) | slide(5, square, occupied) | slide(7, square, occupied)
+}
+
+/// The whole line through two squares, or 0 if they share none.
+priv fn line(a: u64, b: u64) -> u64 {
+    for d in 0..8u64 {
+        if RAYS[64 * d + a] & bit(b) != 0 { return RAYS[64 * d + a] | RAYS[64 * ((d + 4) % 8) + a] | bit(a) }
+    }
+    0
+}
+
+/// The squares between two on one line.
+priv fn between(a: u64, b: u64) -> u64 {
+    for d in 0..8u64 {
+        if RAYS[64 * d + a] & bit(b) != 0 { return RAYS[64 * d + a] & RAYS[64 * ((d + 4) % 8) + b] }
+    }
+    0
+}
+
+fn Board.occupied(b: Board) -> u64 { b.white | b.black }
+fn Board.ours(b: Board) -> u64 { if b.white_turn { b.white } else { b.black } }
+fn Board.theirs(b: Board) -> u64 { if b.white_turn { b.black } else { b.white } }
+
+/// The pieces of the side that is not to move which attack `square`, if `occupied` were the taken squares.
+priv fn attackers(b: Board, square: u64, occupied: u64) -> u64 {
+    let pawn = if b.white_turn { WHITE_PAWN[square] } else { BLACK_PAWN[square] }
+    let set = (KING[square] & b.kings) | (KNIGHT[square] & b.knights) | (pawn & b.pawns)
+    set = set | (rook(square, occupied) & (b.rooks | b.queens)) | (bishop(square, occupied) & (b.bishops | b.queens))
+    set & b.theirs()
+}
+
+priv fn attacks(b: Board, square: u64) -> u64 {
+    let at = bit(square)
+    if at & b.knights != 0 { return KNIGHT[square] }
+    if at & b.kings != 0 { return KING[square] }
+    let set: u64 = 0
+    if at & (b.bishops | b.queens) != 0 { set = bishop(square, b.occupied()) }
+    if at & (b.rooks | b.queens) != 0 { set = set | rook(square, b.occupied()) }
+    set
+}
+
+/// Our pieces that alone stand between our king and a piece that would attack it.
+priv fn blockers(b: Board, king: u64) -> u64 {
+    let snipers = ((rook(king, 0) & (b.rooks | b.queens)) | (bishop(king, 0) & (b.bishops | b.queens))) & b.theirs()
+    let set: u64 = 0
+    while snipers != 0 {
+        let sniper = highest(snipers)
+        snipers = snipers ^ bit(sniper)
+        let pieces = between(king, sniper) & b.occupied()
+        if pieces.popcount() == 1 { set = set | pieces }
+    }
+    set & b.ours()
+}
+
+priv fn push_pawn(mut out: Vec<u32>, from: u64, to: u64) {
+    if bit(to) & (RANK_1 | RANK_8) != 0 {
+        for k in 0..4u32 { out.push(move_of(from, to) | ((5 - k) << 12)) }
+    } else {
+        out.push(move_of(from, to))
+    }
+}
+
+/// Castling rights that the pieces still allow.
+priv fn clean_castling(b: Board) -> u64 {
+    let white = b.castling & b.rooks & b.white & 0x81
+    let black = b.castling & b.rooks & b.black & 0x8100_0000_0000_0000
+    if b.kings & b.white & bit(4) == 0 { white = 0 }
+    if b.kings & b.black & bit(60) == 0 { black = 0 }
+    white | black
+}
+
+priv fn push_castling(b: Board, mut out: Vec<u32>, to_mask: u64) {
+    let rank = if b.white_turn { RANK_1 } else { RANK_8 }
+    let rights = clean_castling(b) & rank & to_mask
+    let king = if b.white_turn { 4u64 } else { 60u64 }
+    while rights != 0 {
+        let from = highest(rights)
+        rights = rights ^ bit(from)
+        let long = from < king
+        let king_to = if long { king - 2 } else { king + 2 }
+        let rook_to = if long { king - 1 } else { king + 1 }
+        let free = (b.occupied() ^ bit(king)) ^ bit(from)
+        if free & (between(king, king_to) | between(from, rook_to) | bit(king_to) | bit(rook_to)) != 0 { continue }
+        let safe = attackers(b, king, b.occupied() ^ bit(king)) == 0
+            && attackers(b, rook_to, b.occupied() ^ bit(king)) == 0
+            && attackers(b, king_to, free ^ bit(rook_to)) == 0
+        if safe { out.push(move_of(king, king_to)) }
+    }
+}
+
+/// The moves en passant. With a king in `safe_for`, only those that do not open it to an attack.
+priv fn push_ep(b: Board, mut out: Vec<u32>, to_mask: u64, safe_for: Option<u64>) {
+    if b.ep == 0 || bit(b.ep) & to_mask == 0 || bit(b.ep) & b.occupied() != 0 { return }
+    let near = if b.white_turn { BLACK_PAWN[b.ep] } else { WHITE_PAWN[b.ep] }
+    let rank = if b.white_turn { 0xff_0000_0000u64 } else { 0xff00_0000u64 }
+    let pawns = b.pawns & b.ours() & near & rank
+    while pawns != 0 {
+        let from = highest(pawns)
+        pawns = pawns ^ bit(from)
+        let safe = match safe_for { .Some(king) => ep_safe(b, king, from), .None => true }
+        if safe { out.push(move_of(from, b.ep)) }
+    }
+}
+
+priv fn ep_safe(b: Board, king: u64, from: u64) -> bool {
+    if pin_mask(b, from, king) & bit(b.ep) == 0 { return false }
+    let taken = if b.white_turn { b.ep - 8 } else { b.ep + 8 }
+    let occupied = without(b.occupied(), bit(taken) | bit(from)) | bit(b.ep)
+    let along = slide(2, king, occupied) | slide(6, king, occupied)
+    along & b.theirs() & (b.rooks | b.queens) == 0 && bishop(king, occupied) & b.theirs() & (b.bishops | b.queens) == 0
+}
+
+/// The line that a pinned piece must stay on, or all squares.
+priv fn pin_mask(b: Board, square: u64, king: u64) -> u64 {
+    for d in 0..8u64 {
+        let rays = RAYS[64 * d + king]
+        if rays & bit(square) == 0 { continue }
+        let sliders = if d % 2 == 0 { b.rooks | b.queens } else { b.bishops | b.queens }
+        let snipers = rays & sliders & b.theirs()
+        while snipers != 0 {
+            let sniper = highest(snipers)
+            snipers = snipers ^ bit(sniper)
+            if between(sniper, king) & (b.occupied() | bit(square)) == bit(square) { return line(king, sniper) }
+        }
+    }
+    ALL
+}
+
+/// Moves within the masks. With `king`, a king that is not in check, only legal ones; `pinned` are the blockers.
+priv fn push_moves(b: Board, mut out: Vec<u32>, from_mask: u64, to_mask: u64, king: Option<u64>, pinned: u64) {
+    let ours = b.ours()
+    let empty = b.occupied() ^ ALL
+    let pieces = without(ours, b.pawns) & from_mask
+    let at = king ?? 64
+    while pieces != 0 {
+        let from = highest(pieces)
+        pieces = pieces ^ bit(from)
+        let to = without(attacks(b, from), ours) & to_mask
+        if pinned & bit(from) != 0 && from != at { to = to & line(at, from) }
+        while to != 0 {
+            let square = highest(to)
+            to = to ^ bit(square)
+            if from != at || attackers(b, square, b.occupied()) == 0 { out.push(move_of(from, square)) }
+        }
+    }
+    if from_mask & b.kings != 0 { push_castling(b, mut out, to_mask) }
+    let pawns = b.pawns & ours & from_mask
+    if pawns == 0 { return }
+    let targets = b.theirs() & to_mask
+    let left = pawns
+    while left != 0 {
+        let from = highest(left)
+        left = left ^ bit(from)
+        let to = targets & (if b.white_turn { WHITE_PAWN[from] } else { BLACK_PAWN[from] })
+        if pinned & bit(from) != 0 { to = to & line(at, from) }
+        while to != 0 {
+            let square = highest(to)
+            to = to ^ bit(square)
+            push_pawn(mut out, from, square)
+        }
+    }
+    if at < 64 { pawns = pawns & ((pinned ^ ALL) | (FILE_A << (at % 8))) }
+    let one = (if b.white_turn { pawns << 8 } else { pawns >> 8 }) & empty
+    let two = if b.white_turn {
+        (one << 8) & empty & 0xffff_0000
+    } else {
+        (one >> 8) & empty & 0xffff_0000_0000
+    }
+    one = one & to_mask
+    two = two & to_mask
+    while one != 0 {
+        let to = highest(one)
+        one = one ^ bit(to)
+        push_pawn(mut out, if b.white_turn { to - 8 } else { to + 8 }, to)
+    }
+    while two != 0 {
+        let to = highest(two)
+        two = two ^ bit(to)
+        out.push(move_of(if b.white_turn { to - 16 } else { to + 16 }, to))
+    }
+    push_ep(b, mut out, to_mask, king)
+}
+
+/// Every legal move, in the order of the original.
+fn legal_moves(b: Board) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let kings = b.kings & b.ours()
+    if kings == 0 {
+        push_moves(b, mut out, ALL, ALL, .None, 0)
+        return out
+    }
+    let king = highest(kings)
+    let pinned = blockers(b, king)
+    let checkers = attackers(b, king, b.occupied())
+    if checkers == 0 {
+        push_moves(b, mut out, ALL, ALL, .Some(king), pinned)
+        return out
+    }
+    // In check: move the king, or take or block the only attacker.
+    let attacked: u64 = 0
+    let sliders = checkers & (b.bishops | b.rooks | b.queens)
+    while sliders != 0 {
+        let checker = highest(sliders)
+        sliders = sliders ^ bit(checker)
+        attacked = attacked | without(line(king, checker), bit(checker))
+    }
+    let to = without(KING[king], b.ours() | attacked)
+    while to != 0 {
+        let square = highest(to)
+        to = to ^ bit(square)
+        if attackers(b, square, b.occupied()) == 0 { out.push(move_of(king, square)) }
+    }
+    if checkers.popcount() > 1 { return out }
+    let checker = highest(checkers)
+    let target = between(king, checker) | checkers
+    let tries: Vec<u32> = []
+    push_moves(b, mut tries, without(ALL, b.kings), target, .None, 0)
+    if b.ep >= 8 && bit(b.ep) & target == 0 {
+        let last = if b.white_turn { b.ep - 8 } else { b.ep + 8 }
+        if last == checker { push_ep(b, mut tries, ALL, .None) }
+    }
+    for m in tries {
+        let from = (m & 63).to_u64()
+        let square = ((m >> 6) & 63).to_u64()
+        let safe = if is_ep(b, from, square) {
+            ep_safe(b, king, from)
+        } else {
+            pinned & bit(from) == 0 || line(from, square) & bit(king) != 0
+        }
+        if safe { out.push(m) }
+    }
+    out
+}
+
+priv fn is_ep(b: Board, from: u64, to: u64) -> bool {
+    b.ep != 0 && b.ep == to && b.pawns & bit(from) != 0 && from % 8 != to % 8 && b.occupied() & bit(to) == 0
+}
+
+priv fn take_off(mut b: Board, square: u64) {
+    let keep = bit(square) ^ ALL
+    b.pawns = b.pawns & keep
+    b.knights = b.knights & keep
+    b.bishops = b.bishops & keep
+    b.rooks = b.rooks & keep
+    b.queens = b.queens & keep
+    b.kings = b.kings & keep
+    b.white = b.white & keep
+    b.black = b.black & keep
+}
+
+/// `kind`: 1 pawn, 2 knight, 3 bishop, 4 rook, 5 queen, 6 king.
+priv fn put(mut b: Board, square: u64, kind: u64, white: bool) {
+    let at = bit(square)
+    if kind == 1 { b.pawns = b.pawns | at }
+    if kind == 2 { b.knights = b.knights | at }
+    if kind == 3 { b.bishops = b.bishops | at }
+    if kind == 4 { b.rooks = b.rooks | at }
+    if kind == 5 { b.queens = b.queens | at }
+    if kind == 6 { b.kings = b.kings | at }
+    if white { b.white = b.white | at } else { b.black = b.black | at }
+}
+
+/// 0 for an empty square, else the kind as in `put`.
+priv fn kind_at(b: Board, square: u64) -> u64 {
+    let at = bit(square)
+    if b.pawns & at != 0 { return 1 }
+    if b.knights & at != 0 { return 2 }
+    if b.bishops & at != 0 { return 3 }
+    if b.rooks & at != 0 { return 4 }
+    if b.queens & at != 0 { return 5 }
+    if b.kings & at != 0 { 6 } else { 0 }
+}
+
+/// Plays a legal move. True if it takes a piece or moves a pawn.
+fn play(mut b: Board, m: u32) -> bool {
+    let from = (m & 63).to_u64()
+    let to = ((m >> 6) & 63).to_u64()
+    let promotion = (m >> 12).to_u64()
+    let white = b.white_turn
+    let kind = kind_at(b, from)
+    let taken = kind_at(b, to)
+    let ep = is_ep(b, from, to)
+    let castles = kind == 6 && (to == from + 2 || from == to + 2)
+    b.castling = without(clean_castling(b), bit(from) | bit(to))
+    if kind == 6 { b.castling = without(b.castling, if white { RANK_1 } else { RANK_8 }) }
+    if taken == 6 {
+        if white && to >= 56 { b.castling = without(b.castling, RANK_8) }
+        if !white && to < 8 { b.castling = without(b.castling, RANK_1) }
+    }
+    b.ep = 0
+    take_off(mut b, from)
+    take_off(mut b, to)
+    if ep { take_off(mut b, if white { to - 8 } else { to + 8 }) }
+    put(mut b, to, if promotion != 0 { promotion } else { kind }, white)
+    if castles {
+        take_off(mut b, if to > from { from + 3 } else { from - 4 })
+        put(mut b, if to > from { from + 1 } else { from - 1 }, 4, white)
+    }
+    if kind == 1 {
+        if to == from + 16 && from / 8 == 1 { b.ep = from + 8 }
+        if from == to + 16 && from / 8 == 6 { b.ep = to + 8 }
+    }
+    b.white_turn = !white
+    kind == 1 || taken != 0
+}
+
+/// How many positions there are after `depth` moves.
+fn perft(b: Board, depth: u64) -> u64 {
+    if depth == 0 { return 1 }
+    let moves = legal_moves(b)
+    if depth == 1 { return moves.len() }
+    let total: u64 = 0
+    for m in moves {
+        let next = b
+        let _ = play(mut next, m)
+        total += perft(next, depth - 1)
+    }
+    total
+}
+
+priv const LETTERS: [u8; 7] = b".pnbrqk"
+
+/// 0 if the letter names no piece.
+priv fn kind_of(letter: u8) -> u64 {
+    for k in 1..7u64 { if letter == LETTERS[k] || letter + 32 == LETTERS[k] { return k } }
+    0
+}
+
+/// Reads the first and the third part of a FEN. `.None` if the first is not valid.
+fn parse(pieces: [u8], castling: [u8], white_turn: bool, ep: u64) -> Option<Board> {
+    let b = Board {
+        pawns: 0, knights: 0, bishops: 0, rooks: 0, queens: 0, kings: 0, white: 0, black: 0, castling: 0, ep, white_turn,
+    }
+    let row: u64 = 7
+    let file: u64 = 0
+    let last: u8 = 0 // 1 after a digit, 2 after a piece
+    for c in pieces {
+        if c > 127 { return .None }
+        if c == '/' {
+            if file != 8 || row == 0 { return .None }
+            row -= 1
+            file = 0
+            last = 0
+        } else if c >= '1' && c <= '8' {
+            if last == 1 { return .None }
+            file += (c - '0').to_u64()
+            last = 1
+        } else if c == '~' {
+            if last != 2 { return .None }
+            last = 0
+        } else {
+            if kind_of(c) == 0 || file > 7 { return .None }
+            put(mut b, 8 * row + file, kind_of(c), c < 'a')
+            file += 1
+            last = 2
+        }
+        if file > 8 { return .None }
+    }
+    if row != 0 || file != 8 { return .None }
+    for c in castling {
+        if c == 'K' { b.castling = b.castling | bit(7) }
+        if c == 'Q' { b.castling = b.castling | bit(0) }
+        if c == 'k' { b.castling = b.castling | bit(63) }
+        if c == 'q' { b.castling = b.castling | bit(56) }
+        if c >= 'A' && c <= 'H' { b.castling = b.castling | bit((c - 'A').to_u64()) }
+        if c >= 'a' && c <= 'h' { b.castling = b.castling | bit(56 + (c - 'a').to_u64()) }
+    }
+    .Some(b)
+}
+
+priv fn read(state: [u64]) -> Board {
+    Board {
+        pawns: state[0], knights: state[1], bishops: state[2], rooks: state[3], queens: state[4], kings: state[5],
+        white: state[6], black: state[7], castling: state[8], ep: state[9], white_turn: state[10] == 1,
+    }
+}
+
+priv fn write(b: Board, mut state: [u64]) {
+    state[0] = b.pawns
+    state[1] = b.knights
+    state[2] = b.bishops
+    state[3] = b.rooks
+    state[4] = b.queens
+    state[5] = b.kings
+    state[6] = b.white
+    state[7] = b.black
+    state[8] = b.castling
+    state[9] = b.ep
+    state[10] = if b.white_turn { 1 } else { 0 }
+}
+
+/// The caller keeps the board as 11 numbers. -1 for an invalid FEN, -2 for more than one king on a side.
+@export("chess_parse")
+pub fn export_parse(pieces: [u8], castling: [u8], white_turn: bool, ep: u64, mut state: [u64]) -> i64 {
+    let .Some(b) = parse(pieces, castling, white_turn, ep) else { return -1 }
+    if (b.kings & b.white).popcount() > 1 || (b.kings & b.black).popcount() > 1 { return -2 }
+    write(b, mut state)
+    1
+}
+
+@export("chess_legal_moves")
+pub fn export_legal_moves(state: [u64], mut out: [u32]) -> i64 {
+    let moves = legal_moves(read(state))
+    if moves.len() <= out.len() { let _ = std.slice.copy_from(mut out, moves) }
+    moves.len().to_i64()
+}
+
+/// 1 if the move was played, 2 if it also took a piece or moved a pawn. -1 if it is not legal.
+@export("chess_play")
+pub fn export_play(mut state: [u64], m: u32) -> i64 {
+    let b = read(state)
+    if !legal_moves(b).contains(m) { return -1 }
+    let counts = play(mut b, m)
+    write(b, mut state)
+    if counts { 2 } else { 1 }
+}
+
+/// 8, plus 1 if the side to move is in check, 2 if it has no legal move, 4 if it can capture en passant.
+@export("chess_status")
+pub fn export_status(state: [u64]) -> u64 {
+    let b = read(state)
+    let kings = b.kings & b.ours()
+    let moves = legal_moves(b)
+    let status: u64 = 8
+    if kings != 0 { if attackers(b, highest(kings), b.occupied()) != 0 { status += 1 } }
+    if moves.len() == 0 { status += 2 }
+    for m in moves {
+        if is_ep(b, (m & 63).to_u64(), ((m >> 6) & 63).to_u64()) { return status + 4 }
+    }
+    status
+}
+
+@export("chess_perft")
+pub fn export_perft(state: [u64], depth: u64) -> u64 { perft(read(state), depth) }
+
+/// The pieces, the side to move and the castling rights as in a FEN.
+@export("chess_fen")
+pub fn export_fen(state: [u64], mut out: [u8]) -> i64 {
+    let text = fen(read(state))
+    if text.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, text) }
+    text.len().to_i64()
+}
+
+fn fen(b: Board) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for r in 0..8u64 {
+        let empty: u8 = 0
+        for file in 0..8u64 {
+            let square = 8 * (7 - r) + file
+            let kind = kind_at(b, square)
+            if kind == 0 {
+                empty += 1
+                continue
+            }
+            if empty > 0 { out.push('0' + empty) }
+            empty = 0
+            out.push(if b.white & bit(square) != 0 { LETTERS[kind] - 32 } else { LETTERS[kind] })
+        }
+        if empty > 0 { out.push('0' + empty) }
+        if r < 7 { out.push('/') }
+    }
+    out.push(' ')
+    out.push(if b.white_turn { 'w' } else { 'b' })
+    out.push(' ')
+    let rights = clean_castling(b)
+    if rights == 0 { out.push('-') }
+    if rights & bit(7) != 0 { out.push('K') }
+    if rights & bit(0) != 0 { out.push('Q') }
+    if rights & bit(63) != 0 { out.push('k') }
+    if rights & bit(56) != 0 { out.push('q') }
+    out
+}
+
+test "the known numbers of positions" {
+    let .Some(start) = parse(b"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR", b"KQkq", true, 0) else { assert false; return }
+    assert perft(start, 1) == 20
+    assert perft(start, 2) == 400
+    assert perft(start, 3) == 8902
+    let .Some(busy) = parse(b"r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R", b"KQkq", true, 0) else {
+        assert false
+        return
+    }
+    assert perft(busy, 1) == 48
+    assert perft(busy, 2) == 2039
+    let .Some(pins) = parse(b"8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8", b"-", true, 0) else { assert false; return }
+    assert perft(pins, 3) == 2812
+}
+
+test "checkmate has no moves" {
+    let .Some(b) = parse(b"rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR", b"KQkq", true, 0) else { assert false; return }
+    assert legal_moves(b).len() == 0
+}
+
+test "writes what it read" {
+    let .Some(b) = parse(b"r3k2r/8/8/8/3pP3/8/8/R3K1NR", b"KQq", false, 20) else { assert false; return }
+    assert fen(b) == b"r3k2r/8/8/8/3pP3/8/8/R3K1NR b KQq"
+}
+
+test "refuses invalid boards" {
+    assert parse(b"8/8/8/8/8/8/8", b"-", true, 0).is_none()
+    assert parse(b"9/8/8/8/8/8/8/8", b"-", true, 0).is_none()
+    assert parse(b"44/8/8/8/8/8/8/8", b"-", true, 0).is_none()
+    assert parse(b"x7/8/8/8/8/8/8/8", b"-", true, 0).is_none()
+    assert parse(b"7/8/8/8/8/8/8/8", b"-", true, 0).is_none()
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "mor_hsluv"
+    ffi: Ffi { symbols: ["hsluv_*"] }
+}

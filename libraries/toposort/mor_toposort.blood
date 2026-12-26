@@ -1,0 +1,80 @@
+/// Topological sorting into levels, after the Python library toposort.
+namespace mor_toposort
+
+/// `level[i]` becomes the level of item i, or stays -1 if it is on a circle or behind one.
+/// Edge k says that `items[k]` depends on `needs[k]`. Returns the number of levels.
+fn levels(items: [u32], needs: [u32], mut level: [i64]) -> i64 {
+    let n = level.len()
+    let missing: Vec<u32> = Vec.filled<u32>(n, 0)
+    let start: Vec<u64> = Vec.filled<u64>(n + 1, 0)
+    for k in 0..items.len() {
+        if items[k] != needs[k] {
+            missing[items[k].to_u64()] += 1
+            start[needs[k].to_u64() + 1] += 1
+        }
+    }
+    for i in 0..n { start[i + 1] += start[i] }
+    let users: Vec<u32> = Vec.filled<u32>(start[n], 0)
+    let next = start.clone()
+    for k in 0..items.len() {
+        if items[k] != needs[k] {
+            let at = needs[k].to_u64()
+            users[next[at]] = items[k]
+            next[at] += 1
+        }
+    }
+    let ready: Vec<u32> = []
+    for i in 0..n {
+        level[i] = -1
+        if missing[i] == 0 { ready.push(i.to_u32()) }
+    }
+    let depth: i64 = 0
+    while ready.len() > 0 {
+        let later: Vec<u32> = []
+        for item in ready {
+            let i = item.to_u64()
+            level[i] = depth
+            for at in start[i]..start[i + 1] {
+                let user = users[at].to_u64()
+                missing[user] -= 1
+                if missing[user] == 0 { later.push(users[at]) }
+            }
+        }
+        ready = move later
+        depth += 1
+    }
+    depth
+}
+
+@export("toposort_levels")
+pub fn export_levels(items: [u32], needs: [u32], mut level: [i64]) -> i64 {
+    if items.len() != needs.len() { return -1 }
+    levels(items, needs, mut level)
+}
+
+test "a chain and a branch" {
+    // 0 needs 1 and 2, 1 needs 3, 2 needs 3
+    let items: [u32; 4] = [0, 0, 1, 2]
+    let needs: [u32; 4] = [1, 2, 3, 3]
+    let level: [i64; 4] = [0; 4]
+    assert levels(items, needs, mut level) == 3
+    let want: [i64; 4] = [2, 1, 1, 0]
+    assert level == want
+}
+
+test "an item may name itself, and nothing else is on the circle" {
+    let items: [u32; 1] = [0]
+    let level: [i64; 1] = [0]
+    assert levels(items, items, mut level) == 1
+    assert level[0] == 0
+}
+
+test "a circle has no level" {
+    // 0 and 1 need each other, 2 needs 0, 3 is free
+    let items: [u32; 3] = [0, 1, 2]
+    let needs: [u32; 3] = [1, 0, 0]
+    let level: [i64; 4] = [0; 4]
+    assert levels(items, needs, mut level) == 1
+    let want: [i64; 4] = [-1, -1, -1, 0]
+    assert level == want
+}

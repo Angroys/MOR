@@ -1,0 +1,4 @@
+Package {
+    name: "mor_simhash"
+    ffi: Ffi { symbols: ["simhash_*"] }
+}

@@ -1,0 +1,312 @@
+/// Reads and writes logfmt lines (`key=value key="two words"`), after the Python library logfmt.
+/// Lists and dictionaries cross in Python's marshal format, version 2 on the way in.
+namespace mor_logfmt
+
+enum Bad { Invalid, Unsupported }
+
+/// Can stand in a key or in a value without quotes. All parts of a non-ASCII character can.
+priv fn plain(c: u8) -> bool { c > ' ' && c != '"' && c != '=' }
+
+/// The length of the white space at the end (or start) of `t` that is not ASCII, or 0.
+priv fn wide_space(t: [u8], at_end: bool) -> u64 {
+    let n = t.len()
+    if n >= 2 {
+        let two = if at_end { t[n - 2..n] } else { t[0..2] }
+        if two[0] == 0xc2 && (two[1] == 0x85 || two[1] == 0xa0) { return 2 }
+    }
+    if n >= 3 {
+        let s = if at_end { t[n - 3..n] } else { t[0..3] }
+        let low = s[2]
+        if s[0] == 0xe2 && s[1] == 0x80 && ((low >= 0x80 && low <= 0x8a) || low == 0xa8 || low == 0xa9 || low == 0xaf) { return 3 }
+        if (s[0] == 0xe1 && s[1] == 0x9a && low == 0x80) || (s[0] == 0xe2 && s[1] == 0x81 && low == 0x9f)
+            || (s[0] == 0xe3 && s[1] == 0x80 && low == 0x80) { return 3 }
+    }
+    0
+}
+
+priv fn put_text(mut o: Vec<u8>, s: [u8]) {
+    if !s.is_ascii() {
+        o.push('u')
+        o.push_u32_le(s.len().to_u32())
+    } else if s.len() < 256 {
+        o.push('z')
+        o.push(s.len().to_u8())
+    } else {
+        o.push('a')
+        o.push_u32_le(s.len().to_u32())
+    }
+    o.push_bytes(s)
+}
+
+/// Writes the key and, if there is one, its value. Otherwise the value is True.
+priv fn put_pair(mut o: Vec<u8>, t: [u8], from: u64, to: u64, value: [u8]) {
+    let a = from
+    let b = to
+    if t[a] >= 128 || t[b - 1] >= 128 {
+        while a < b {
+            let n = wide_space(t[a..b], false)
+            if n == 0 { break }
+            a += n
+        }
+        while a < b {
+            let n = wide_space(t[a..b], true)
+            if n == 0 { break }
+            b -= n
+        }
+    }
+    put_text(mut o, t[a..b])
+    if value.len() == 0 { o.push('T') } else { put_text(mut o, value) }
+}
+
+/// Writes the pairs of one line. A key that comes twice is written twice, and Python keeps the last value.
+/// `value` is the last value that was read, because the original gives it to a line that ends in `key==`.
+fn parse_line(t: [u8], mut o: Vec<u8>) {
+    let n = t.len()
+    let value: Vec<u8> = []
+    let at: u64 = 0
+    while true {
+        while at < n && !plain(t[at]) { at += 1 }
+        if at >= n { return }
+        let from = at
+        at += 1
+        while at < n && plain(t[at]) { at += 1 }
+        let to = at
+        if at >= n {
+            // The original forgets a key of one character at the end of the line.
+            let one = if t[from] < 128 { from + 1 } else if t[from] < 0xe0 { from + 2 } else if t[from] < 0xf0 { from + 3 } else { from + 4 }
+            if one < n { put_pair(mut o, t, from, to, b"") }
+            return
+        }
+        at += 1
+        if t[at - 1] != '=' || at >= n {
+            put_pair(mut o, t, from, to, b"")
+            continue
+        }
+        if plain(t[at]) {
+            let start = at
+            while at < n && plain(t[at]) { at += 1 }
+            value.clear()
+            value.push_bytes(t[start..at])
+            put_pair(mut o, t, from, to, value)
+            at += 1
+        } else if t[at] == '"' {
+            at += 1
+            value.clear()
+            let escaped = false
+            let closed = false
+            while at < n {
+                let start = at
+                while at < n && t[at] != '\\' && t[at] != '"' { at += 1 }
+                value.push_bytes(t[start..at])
+                if at >= n { break }
+                at += 1
+                if t[at - 1] == '\\' { escaped = true }
+                else if escaped {
+                    // The mark stays until the next quote, wherever it is.
+                    escaped = false
+                    value.push('"')
+                } else {
+                    closed = true
+                    break
+                }
+            }
+            if closed { put_text_pair(mut o, t, from, to, value) } else { put_pair(mut o, t, from, to, b"") }
+        } else {
+            at += 1
+            if at >= n { put_pair(mut o, t, from, to, value) } else { put_pair(mut o, t, from, to, b"") }
+        }
+    }
+}
+
+/// As `put_pair`, but an empty value is an empty text.
+priv fn put_text_pair(mut o: Vec<u8>, t: [u8], from: u64, to: u64, value: [u8]) {
+    put_pair(mut o, t, from, to, value)
+    if value.len() == 0 {
+        let last = o.len() - 1
+        o[last] = 'z'
+        o.push(0)
+    }
+}
+
+/// A list of lines to a list of dictionaries, without the empty ones.
+fn parse_lines(input: [u8]) -> Vec<u8> fails { Bad } {
+    let count = std.bytes.load_u32_le(input, 1)
+    let o: Vec<u8> = Vec.with_capacity<u8>(input.len() * 2 + 64)
+    o.push('[')
+    o.push_u32_le(0)
+    let found: u32 = 0
+    let at: u64 = 5
+    for _ in 0..count {
+        if input[at] != 'u' { fail .Unsupported }
+        let n = std.bytes.load_u32_le(input, at + 1).to_u64()
+        at += 5
+        let before = o.len()
+        o.push('{')
+        parse_line(input[at..at + n], mut o)
+        at += n
+        if o.len() == before + 1 { o.truncate(before) } else {
+            o.push('0')
+            found += 1
+        }
+    }
+    o.put_u32_le(1, found)
+    o
+}
+
+/// The text of a float as Python writes it.
+priv fn put_float(mut o: Vec<u8>, x: f64) {
+    if x.is_nan() {
+        o.push_bytes(b"nan")
+        return
+    }
+    if x < 0.0 { o.push('-') }
+    if x.is_infinite() {
+        o.push_bytes(b"inf")
+        return
+    }
+    let s: str = ""
+    s.push_f64_shortest(x)
+    // Python writes 1e+16 and 1e-05 where Blood writes 1e16 and 1e-5.
+    let i: u64 = if s.starts_with("-") && x < 0.0 { 1 } else { 0 }
+    while i < s.len() {
+        let c = s.byte(i)
+        i += 1
+        o.push(c)
+        if c == 'e' {
+            if s.byte(i) == '-' {
+                o.push('-')
+                i += 1
+            } else { o.push('+') }
+            if s.len() - i == 1 { o.push('0') }
+        }
+    }
+}
+
+/// Writes one line from the dictionary at `from`, and returns where it ends. With `made`, bytes are text that Python
+/// made for a number that Blood does not print.
+priv fn format_dict(input: [u8], from: u64, made: bool, mut o: Vec<u8>) -> u64 fails { Bad } {
+    if input[from] != '{' { fail .Unsupported }
+    let at = from + 1
+    let first = true
+    while input[at] != '0' {
+        if input[at] != 'u' { fail .Unsupported }
+        if !first { o.push(' ') }
+        first = false
+        let n = std.bytes.load_u32_le(input, at + 1).to_u64()
+        o.push_bytes(input[at + 5..at + 5 + n])
+        o.push('=')
+        at += 5 + n
+        let kind = input[at]
+        at += 1
+        if kind == 'N' {}
+        else if kind == 'T' { o.push_bytes(b"true") }
+        else if kind == 'F' { o.push_bytes(b"false") }
+        else if kind == 'i' {
+            o.push_i64(std.bytes.load_i32_le(input, at).to_i64())
+            at += 4
+        } else if kind == 'g' {
+            put_float(mut o, std.f64.from_bits(std.bytes.load_u64_le(input, at)))
+            at += 8
+        } else if kind == 'u' {
+            let end = at + 4 + std.bytes.load_u32_le(input, at).to_u64()
+            at += 4
+            o.push('"')
+            while at < end {
+                let quote = std.bytes.find_byte(input, at, end, '"')
+                o.push_bytes(input[at..quote])
+                if quote < end { o.push_bytes(b"\\\"") }
+                at = quote + 1
+            }
+            at = end
+            o.push('"')
+        } else if kind == 's' && made {
+            let size = std.bytes.load_u32_le(input, at).to_u64()
+            o.push_bytes(input[at + 4..at + 4 + size])
+            at += 4 + size
+        } else { fail .Unsupported }
+    }
+    at + 1
+}
+
+/// A list of dictionaries to a list of lines, without the empty ones.
+fn format_dicts(input: [u8], made: bool) -> Vec<u8> fails { Bad } {
+    let count = std.bytes.load_u32_le(input, 1)
+    let o: Vec<u8> = Vec.with_capacity<u8>(input.len() + 64)
+    o.push('[')
+    o.push_u32_le(0)
+    let line: Vec<u8> = []
+    let found: u32 = 0
+    let at: u64 = 5
+    for _ in 0..count {
+        line.clear()
+        at = format_dict(input, at, made, mut line)?
+        if line.len() > 0 {
+            put_text(mut o, line)
+            found += 1
+        }
+    }
+    o.put_u32_le(1, found)
+    o
+}
+
+priv fn copy_out(v: [u8], mut out: [u8]) -> i64 {
+    if v.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, v) }
+    v.len().to_i64()
+}
+
+@export("logfmt_parse")
+pub fn export_parse(input: [u8], mut out: [u8]) -> i64 {
+    let v = try { parse_lines(input)? } catch { Bad.Invalid => return -1, Bad.Unsupported => return -2 }
+    copy_out(v, mut out)
+}
+
+@export("logfmt_format")
+pub fn export_format(input: [u8], made: bool, mut out: [u8]) -> i64 {
+    let v = try { format_dicts(input, made)? } catch { Bad.Invalid => return -1, Bad.Unsupported => return -2 }
+    copy_out(v, mut out)
+}
+
+/// The pairs of a line as `key:value` with `|` between them and `+` for True.
+priv fn read(t: [u8]) -> Vec<u8> {
+    let o: Vec<u8> = []
+    parse_line(t, mut o)
+    let shown: Vec<u8> = []
+    let at: u64 = 0
+    while at < o.len() {
+        if o[at] == 'T' {
+            shown.push('+')
+            at += 1
+        } else {
+            let n = o[at + 1].to_u64()
+            shown.push_bytes(o[at + 2..at + 2 + n])
+            at += 2 + n
+        }
+        shown.push('|')
+    }
+    shown
+}
+
+test "pairs, flags and quotes" {
+    assert read(b"key1=value1") == b"key1|value1|"
+    assert read(b"foo=bar a=14 baz=\"hello kitty\" cool%story=bro f %^asdf") == b"foo|bar|a|14|baz|hello kitty|cool%story|bro|f|+|%^asdf|+|"
+    assert read(b"a=\"foo\\\"bar\"") == b"a|foo\"bar|"
+}
+
+test "quirks of the original" {
+    assert read(b"a") == b""
+    assert read(b"a=\"open") == b"a|+|"
+    assert read(b"a=1 b==") == b"a|1|b|1|"
+    assert read(b"a=\"\"") == b"a||"
+}
+
+test "lines from dictionaries" {
+    // {"key1": "value1", "n": -5, "x": 1e+20, "ok": True, "no": None}
+    let input: Vec<u8> = []
+    input.push_bytes(b"{u\x04\0\0\0key1u\x06\0\0\0value1u\x01\0\0\0ni\xfb\xff\xff\xffu\x01\0\0\0xg")
+    input.push_u64_le(std.f64.to_bits(1e20))
+    input.push_bytes(b"u\x02\0\0\0okTu\x02\0\0\0noN0")
+    let o: Vec<u8> = []
+    let end = format_dict(input, 0, false, mut o) catch { _ => 0 }
+    assert end == input.len()
+    assert o == b"key1=\"value1\" n=-5 x=1e+20 ok=true no="
+}

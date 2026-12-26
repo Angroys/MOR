@@ -1,0 +1,267 @@
+/// Intel HEX files, after the Python library intelhex.
+///
+/// Memory is an "image": blocks in the order of their address, each an address and a length (u64, low byte first)
+/// followed by the bytes. Blocks never touch or overlap.
+namespace mor_intelhex
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+@derive(Copy) struct Block { at: u64, from: u64, len: u64 }
+
+struct Memory { blocks: Vec<Block>, data: Vec<u8> }
+
+/// Kind 3 is a CS:IP start address, 5 an EIP one and 0 none.
+@derive(Copy) struct Start { kind: u8, value: u32 }
+
+enum Bad { Record { line: u64, kind: u64 }, Overlap }
+
+priv fn word(d: [u8], at: u64) -> u64 {
+    let x: u64 = 0
+    for k in 0..8u64 { x = x | (d[at + k].to_u64() << (8 * k)) }
+    x
+}
+
+priv fn read_image(image: [u8]) -> Memory {
+    let m = Memory { blocks: [], data: image.to_vec() }
+    let i: u64 = 0
+    while i < image.len() {
+        let len = word(image, i + 8)
+        m.blocks.push(Block { at: word(image, i), from: i + 16, len })
+        i += 16 + len
+    }
+    m
+}
+
+/// Adds bytes that were just appended to `data`. Records mostly continue the last block.
+priv fn Memory.add(mut m: Memory, at: u64, from: u64, len: u64) {
+    if len == 0 { return }
+    let n = m.blocks.len()
+    if n > 0 && m.blocks[n - 1].at + m.blocks[n - 1].len == at && m.blocks[n - 1].from + m.blocks[n - 1].len == from {
+        m.blocks[n - 1].len += len
+    } else { m.blocks.push(Block { at, from, len }) }
+}
+
+priv fn write_image(m: Memory) -> Vec<u8> fails { Bad } {
+    let blocks = m.blocks.clone()
+    blocks.sort_by({ (a: Block, b: Block) -> Ordering => a.at.cmp(b.at) })
+    let out: Vec<u8> = Vec.with_capacity<u8>(m.data.len() + 64)
+    let head: u64 = 0
+    let next: u64 = 0
+    let len: u64 = 0
+    for b in blocks {
+        if out.len() > 0 && b.at < next { fail .Overlap }
+        if out.len() == 0 || b.at > next {
+            head = out.len()
+            len = 0
+            out.push_u64_le(b.at)
+            out.push_u64_le(0)
+        }
+        out.push_bytes(m.data[b.from..b.from + b.len])
+        len += b.len
+        out.put_u64_le(head + 8, len)
+        next = b.at + b.len
+    }
+    out
+}
+
+priv fn hex(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { 255 }
+}
+
+/// Reads the records of `text` into `m`.
+priv fn load(text: [u8], mut m: Memory, mut start: Start) fails { Bad } {
+    let offset: u64 = 0
+    let line: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        line += 1
+        let next = std.bytes.find_byte(text, at, text.len(), '\n')
+        let end = next
+        while end > at && text[end - 1] == '\r' { end -= 1 }
+        let s = text[at..end]
+        at = next + 1
+        if s.len() == 0 { continue }
+        if s[0] != ':' || s.len() % 2 == 0 || s.len() < 11 { fail .Record { line, kind: 1 } }
+        // The bytes of the record go to the end of `data`. Only the data itself stays.
+        let base = m.data.len()
+        let sum: u8 = 0
+        let i: u64 = 1
+        while i < s.len() {
+            let high = hex(s[i])
+            let low = hex(s[i + 1])
+            if high == 255 || low == 255 { fail .Record { line, kind: 1 } }
+            let b = high * 16 + low
+            sum = sum.wrapping_add(b)
+            if i != 1 && i != 3 && i != 5 && i != 7 && i + 2 < s.len() { m.data.push(b) }
+            i += 2
+        }
+        let count = m.data.len() - base
+        if count != hex(s[1]).to_u64() * 16 + hex(s[2]).to_u64() { fail .Record { line, kind: 2 } }
+        let address = (hex(s[3]).to_u64() << 12) | (hex(s[4]).to_u64() << 8) | (hex(s[5]).to_u64() << 4) | hex(s[6]).to_u64()
+        let kind = hex(s[7]) * 16 + hex(s[8])
+        if kind > 5 { fail .Record { line, kind: 3 } }
+        if sum != 0 { fail .Record { line, kind: 4 } }
+        if kind == 0 {
+            m.add(address + offset, base, count)
+            continue
+        }
+        let value: u64 = 0
+        for k in base..m.data.len() { if k < base + 4 { value = value * 256 + m.data[k].to_u64() } }
+        m.data.truncate(base)
+        if kind == 1 {
+            if count != 0 { fail .Record { line, kind: 5 } }
+            return
+        }
+        if address != 0 || count != (if kind == 2 || kind == 4 { 2 } else { 4 }) { fail .Record { line, kind: 6 } }
+        if kind == 2 { offset = value * 16 } else if kind == 4 { offset = value * 65536 } else {
+            if start.kind != 0 { fail .Record { line, kind: 7 } }
+            start = Start { kind, value: value.to_u32() }
+        }
+    }
+}
+
+priv fn push_record(mut out: Vec<u8>, address: u64, kind: u8, data: [u8], crlf: bool) {
+    let digits: [u8; 16] = b"0123456789ABCDEF"
+    let head: [u8; 4] = [data.len().to_u8(), (address >> 8).to_u8(), (address & 255).to_u8(), kind]
+    let sum: u8 = 0
+    out.push(':')
+    for b in head {
+        sum = sum.wrapping_add(b)
+        out.push(digits[(b >> 4).to_u64()])
+        out.push(digits[(b & 15).to_u64()])
+    }
+    for b in data {
+        sum = sum.wrapping_add(b)
+        out.push(digits[(b >> 4).to_u64()])
+        out.push(digits[(b & 15).to_u64()])
+    }
+    let check = 0u8.wrapping_sub(sum)
+    out.push(digits[(check >> 4).to_u64()])
+    out.push(digits[(check & 15).to_u64()])
+    if crlf { out.push('\r') }
+    out.push('\n')
+}
+
+/// `.None` if an address does not fit in 32 bits.
+fn write_hex(image: [u8], start: Start, crlf: bool, count: u64) -> Option<Vec<u8>> {
+    let m = read_image(image)
+    let out: Vec<u8> = Vec.with_capacity<u8>(m.data.len() * 3 + 64)
+    if start.kind != 0 {
+        let v = start.value
+        push_record(mut out, 0, start.kind, [(v >> 24).to_u8(), ((v >> 16) & 255).to_u8(), ((v >> 8) & 255).to_u8(), (v & 255).to_u8()], crlf)
+    }
+    let n = m.blocks.len()
+    if n > 0 {
+        let last = m.blocks[n - 1].at + m.blocks[n - 1].len - 1
+        if last >> 32 != 0 { return .None }
+        let high: u64 = 0
+        let first = true
+        for b in m.blocks {
+            let done: u64 = 0
+            while done < b.len {
+                let at = b.at + done
+                if last > 65535 && (first || at >> 16 > high) {
+                    high = at >> 16
+                    push_record(mut out, 0, 4, [(high >> 8).to_u8(), (high & 255).to_u8()], crlf)
+                }
+                first = false
+                let size = std.num.min(count, std.num.min(65536 - (at & 65535), b.len - done))
+                push_record(mut out, at & 65535, 0, m.data[b.from + done..b.from + done + size], crlf)
+                done += size
+            }
+        }
+    }
+    push_record(mut out, 0, 1, m.data[0..0], crlf)
+    .Some(out)
+}
+
+/// Reads HEX text into an image, on top of `image`. `start` is the kind and the value of the start address.
+/// Returns the length of the new image, or minus (line * 16 + kind of problem).
+@export("intelhex_load")
+pub fn export_load(text: [u8], image: [u8], mut start: [u32], mut out: [u8]) -> i64 {
+    let m = read_image(image)
+    let s = Start { kind: start[0].to_u8(), value: start[1] }
+    let result = try {
+        load(text, mut m, mut s)?
+        write_image(m)?
+    } catch { Bad.Record { line, kind } => return 0 - (line * 16 + kind).to_i64(), Bad.Overlap => return -8 }
+    start[0] = s.kind.to_u32()
+    start[1] = s.value
+    copy_out(result, mut out)
+}
+
+/// Puts `data` at `at`, over what is there.
+@export("intelhex_put")
+pub fn export_put(data: [u8], image: [u8], at: u64, mut out: [u8]) -> i64 {
+    let old = read_image(image)
+    let end = at + data.len()
+    let m = Memory { blocks: [], data: old.data.clone() }
+    for b in old.blocks {
+        let stop = b.at + b.len
+        if b.at < at { m.blocks.push(Block { at: b.at, from: b.from, len: std.num.min(stop, at) - b.at }) }
+        if stop > end {
+            let from = std.num.max(b.at, end)
+            m.blocks.push(Block { at: from, from: b.from + (from - b.at), len: stop - from })
+        }
+    }
+    let base = m.data.len()
+    m.data.push_bytes(data)
+    m.add(at, base, data.len())
+    match try write_image(m) { .Ok(v) => copy_out(v, mut out), .Err(_) => -8 }
+}
+
+/// Fills `out` with the bytes from `start` on, and `padding` where there are none.
+@export("intelhex_read")
+pub fn export_read(image: [u8], start: i64, padding: u8, mut out: [u8]) -> i64 {
+    for i in 0..out.len() { out[i] = padding }
+    let end = start + out.len().to_i64()
+    let i: u64 = 0
+    while i < image.len() {
+        let at = word(image, i).to_i64()
+        let len = word(image, i + 8).to_i64()
+        let from = std.num.max(at, start)
+        let to = std.num.min(at + len, end)
+        if from < to {
+            let source = i + 16 + (from - at).to_u64()
+            let size = (to - from).to_u64()
+            let target = (from - start).to_u64()
+            for k in 0..size { out[target + k] = image[source + k] }
+        }
+        i += 16 + len.to_u64()
+    }
+    1
+}
+
+@export("intelhex_write")
+pub fn export_write(image: [u8], kind: u8, value: u32, crlf: bool, count: u64, mut out: [u8]) -> i64 {
+    match write_hex(image, Start { kind, value }, crlf, count) { .Some(v) => copy_out(v, mut out), .None => -1 }
+}
+
+priv fn loaded(text: [u8]) -> Result<Vec<u8>, Bad> {
+    let m = Memory { blocks: [], data: [] }
+    let s = Start { kind: 0, value: 0 }
+    try { load(text, mut m, mut s)?; write_image(m)? }
+}
+
+test "reads and writes the same file" {
+    let text = b":020000040001F9\n:0400100001020304E2\n:0100150005E5\n:00000001FF\n"
+    let .Ok(image) = loaded(text) else { assert false; return }
+    assert image.len() == 16 + 4 + 16 + 1
+    let .Some(back) = write_hex(image, Start { kind: 0, value: 0 }, false, 16) else { assert false; return }
+    assert back == text
+}
+
+test "refuses broken records" {
+    assert loaded(b":0400100001020304E3").is_err()
+    assert loaded(b"0400100001020304E2").is_err()
+    assert loaded(b":0400100001020304").is_err()
+    assert loaded(b":0100000001FE\n:0100000002FD\n").is_err()
+}
+
+test "stops at the end record" {
+    let .Ok(image) = loaded(b":00000001FF\nnonsense") else { assert false; return }
+    assert image.len() == 0
+}

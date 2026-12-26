@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 1.0040468333333334,
+    "high": 1.230979502740632,
+    "low": 0.9364268991573484,
+    "original_ms": 1.01549625,
+    "speedup": 1.0114032695354016,
+    "task": "Interleave 1,000 pairs, one call each"
+   },
+   {
+    "blood_ms": 0.974631,
+    "high": 1.0210985093705152,
+    "low": 0.8690032827756713,
+    "original_ms": 0.880003375,
+    "speedup": 0.9029092805379677,
+    "task": "Split 1,000 codes, one call each"
+   },
+   {
+    "blood_ms": 0.5423732857142857,
+    "high": 2.934894757504902,
+    "low": 2.5716867821592038,
+    "original_ms": 1.5672784,
+    "speedup": 2.8896673956497545,
+    "task": "Encode 300 coordinates, one call each"
+   },
+   {
+    "blood_ms": 0.01715235507246377,
+    "high": 61.859135533302045,
+    "low": 55.51950749066466,
+    "original_ms": 1.010924857142857,
+    "speedup": 58.93796233065315,
+    "task": "Interleave 1,000 pairs with the extra batch function"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "1.0.5"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 392,
+  "failed": 0,
+  "refused": 0
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 392,
+  "failed": 0,
+  "refused": 0
+ }
+}

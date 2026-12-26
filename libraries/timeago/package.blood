@@ -1,0 +1,4 @@
+Package {
+    name: "mor_timeago"
+    ffi: Ffi { symbols: ["timeago_*"] }
+}

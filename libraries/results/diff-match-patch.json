@@ -1,0 +1,53 @@
+{
+ "bench": {
+  "python": "3.11.2",
+  "rows": [
+   {
+    "blood_ms": 0.8643037777777778,
+    "high": 17.42382591781476,
+    "low": 14.910141436258261,
+    "original_ms": 14.49694,
+    "speedup": 16.772968454763976,
+    "task": "Compare two texts of 6,752 characters"
+   },
+   {
+    "blood_ms": 0.16420088095238095,
+    "high": 2.934556636553422,
+    "low": 2.488742469054502,
+    "original_ms": 0.44074923529411764,
+    "speedup": 2.6842074947328514,
+    "task": "Semantic cleanup of 209 parts"
+   },
+   {
+    "blood_ms": 0.011174093913043479,
+    "high": 8.370954091526603,
+    "low": 6.925975175555667,
+    "original_ms": 0.08901353086419753,
+    "speedup": 7.966062533293402,
+    "task": "Compare two short sentences"
+   },
+   {
+    "blood_ms": 0.005244409356725147,
+    "high": 0.06954250069598845,
+    "low": 0.05850854969975762,
+    "original_ms": 0.000355657600308642,
+    "speedup": 0.06781652157884394,
+    "task": "Compare two equal words"
+   }
+  ],
+  "system": "Linux x86_64",
+  "version": "20241021"
+ },
+ "second": {
+  "blood_tests": 4,
+  "cases": 7856,
+  "failed": 0,
+  "refused": 1
+ },
+ "test": {
+  "blood_tests": 4,
+  "cases": 7832,
+  "failed": 0,
+  "refused": 1
+ }
+}

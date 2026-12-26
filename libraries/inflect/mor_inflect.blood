@@ -1,0 +1,247 @@
+/// Numbers in words, ordinals and "a" or "an", after the Python library inflect by Paul Dyson and others.
+/// ASCII text only.
+namespace mor_inflect
+
+priv fn copy_out(data: [u8], mut out: [u8]) -> i64 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_i64()
+}
+
+priv fn lower(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+priv fn upper(b: u8) -> u8 { if b >= 'a' && b <= 'z' { b - 32 } else { b } }
+priv fn is_lower(b: u8) -> bool { b >= 'a' && b <= 'z' }
+priv fn is_upper(b: u8) -> bool { b >= 'A' && b <= 'Z' }
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+priv fn is_letter(b: u8) -> bool { is_lower(lower(b)) }
+priv fn is_word(b: u8) -> bool { is_letter(b) || is_digit(b) || b == '_' }
+
+priv const SMALL: [str; 20] = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+]
+priv const TENS: [str; 10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+priv const LARGE: [str; 11] = [
+    "thousand", "million", "billion", "trillion", "quadrillion", "quintillion", "sextillion", "septillion",
+    "octillion", "nonillion", "decillion",
+]
+
+priv fn put(mut out: Vec<u8>, text: [u8]) { out.push_bytes(text) }
+
+priv fn put_and(mut out: Vec<u8>, andword: [u8]) {
+    out.push(' ')
+    if andword.len() > 0 { put(mut out, andword); out.push(' ') }
+}
+
+priv fn put_below_1000(mut out: Vec<u8>, n: u64, andword: [u8]) {
+    if n >= 100 {
+        put(mut out, SMALL[n / 100])
+        put(mut out, " hundred")
+        if n % 100 == 0 { return }
+        put_and(mut out, andword)
+    }
+    let low = n % 100
+    if low < 20 { put(mut out, SMALL[low]); return }
+    put(mut out, TENS[low / 10])
+    if low % 10 > 0 { out.push('-'); put(mut out, SMALL[low % 10]) }
+}
+
+/// `false` if the number has 37 digits or more.
+fn put_number(mut out: Vec<u8>, number: [u8], andword: [u8]) -> bool {
+    let start = 0u64
+    while start < number.len() && number[start] == '0' { start += 1 }
+    let digits = number[start..]
+    if digits.len() == 0 { put(mut out, "zero"); return true }
+    let groups = (digits.len() + 2) / 3
+    if groups > 12 { return false }
+    let at = 0u64
+    for g in 0..groups {
+        let left = groups - 1 - g
+        let end = digits.len() - 3 * left
+        let n = 0u64
+        while at < end { n = n * 10 + (digits[at] - '0').to_u64(); at += 1 }
+        if n == 0 { continue }
+        if g > 0 { if left == 0 && n < 100 { put_and(mut out, andword) } else { put(mut out, ", ") } }
+        put_below_1000(mut out, n, andword)
+        if left > 0 { out.push(' '); put(mut out, LARGE[left - 1]) }
+    }
+    true
+}
+
+priv const ENDINGS: [(str, str); 8] = [
+    ("ty", "tieth"), ("one", "first"), ("two", "second"), ("three", "third"), ("five", "fifth"), ("eight", "eighth"),
+    ("nine", "ninth"), ("twelve", "twelfth"),
+]
+
+/// "twenty-one" to "twenty-first". Any other word gets "th".
+fn make_ordinal(mut out: Vec<u8>) {
+    for (from, to) in ENDINGS {
+        if out.view_of().ends_with(std.bytes.of_str(from)) {
+            out.truncate(out.len() - from.len())
+            put(mut out, to)
+            return
+        }
+    }
+    put(mut out, "th")
+}
+
+/// The words for `[+-]digits[.digits]`, or for `[+-]digits` and an ending such as "st". -1: too large. -2: another form.
+fn number_to_words(text: [u8], andword: [u8]) -> Result<Vec<u8>, i64> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(text.len() * 8 + 32)
+    let at = 0u64
+    if text.len() > 0 && (text[0] == '-' || text[0] == '+') {
+        put(mut out, if text[0] == '-' { "minus " } else { "plus " })
+        at = 1
+    }
+    let start = at
+    while at < text.len() && is_digit(text[at]) { at += 1 }
+    if at == start { return .Err(-2) }
+    if !put_number(mut out, text[start..at], andword) { return .Err(-1) }
+    let rest = text[at..]
+    if rest.len() == 0 { return .Ok(move out) }
+    if rest == b"st" || rest == b"nd" || rest == b"rd" || rest == b"th" { make_ordinal(mut out); return .Ok(move out) }
+    if rest[0] != '.' { return .Err(-2) }
+    put(mut out, " point")
+    for d in rest[1..] {
+        if !is_digit(d) { return .Err(-2) }
+        out.push(' ')
+        put(mut out, SMALL[(d - '0').to_u64()])
+    }
+    .Ok(move out)
+}
+
+/// `text` starts with `head`, which is in lower case, in any case.
+priv fn starts(text: [u8], head: str) -> bool {
+    let h: [u8] = head
+    if text.len() < h.len() { return false }
+    for i in 0..h.len() { if lower(text[i]) != h[i] { return false } }
+    true
+}
+
+priv fn in_set(b: u8, set: str) -> bool {
+    let s: [u8] = set
+    for x in s { if x == b { return true } }
+    false
+}
+
+/// `\b` after the first `n` characters, which end with a letter.
+priv fn ends_word(word: [u8], n: u64) -> bool { word.len() == n || !is_word(word[n]) }
+
+/// An abbreviation whose first letter is said with a vowel, as in "FBI", but no word in capitals, as in "FLAT".
+priv fn is_vowel_abbreviation(w: [u8]) -> bool {
+    if w.len() < 2 || !in_set(w[0], "FHLMNRSX") || !is_upper(w[1]) { return false }
+    if w.len() > 2 {
+        if w[..3] == b"FJO" || w[..3] == b"RYE" || w[..3] == b"RYO" || w[..3] == b"SQU" { return false }
+        if in_set(w[0], "HLMNS") && w[1] == 'Y' { return false }
+    }
+    let vowel_at_1 = in_set(w[1], "AEIOU")
+    if vowel_at_1 { return false }
+    if w.len() > 2 && in_set(w[2], "AEIOU") {
+        let two = match w[0] {
+            'F' => w[1] == 'L' || w[1] == 'R'
+            'M' => w[1] == 'N'
+            'R' => w[1] == 'H'
+            'S' => in_set(w[1], "CHKLMNPTVW")
+            _ => false
+        }
+        if two { return false }
+    }
+    !(w.len() > 3 && w[..3] == b"XYL" && in_set(w[3], "AEIOU"))
+}
+
+/// Whether the word takes "an". The rules and their order are the library's.
+fn takes_an(w: [u8]) -> bool {
+    let n = w.len()
+    let c = lower(w[0])
+    let an_letter = in_set(c, "aefhilmnorsx")
+    let th = if n > 1 && w[1] == '-' { 2u64 } else { 1u64 }
+    if is_letter(c) && starts(w[th..], "th") { return an_letter }
+    if starts(w, "euler") || starts(w, "heir") || starts(w, "honest") || starts(w, "honou") || starts(w, "honor") ||
+        starts(w, "mpeg") { return true }
+    if starts(w, "hour") && !starts(w, "houri") { return true }
+    if n == 1 && is_letter(c) { return an_letter }
+    if is_vowel_abbreviation(w) { return true }
+    if n > 1 && is_letter(c) && (w[1] == '.' || w[1] == '-') { return an_letter }
+    if !in_set(c, "aeiouy") { return false }
+    if starts(w, "eu") || starts(w, "ew") { return false }
+    if (starts(w, "one") && ends_word(w, 3)) || (starts(w, "once") && ends_word(w, 4)) { return false }
+    if starts(w, "onetime") && ends_word(w, 7) { return false }
+    if starts(w, "uni") && n > 3 && (!in_set(lower(w[3]), "nmd") || starts(w, "unimo")) { return false }
+    if c == 'u' && n > 2 && in_set(lower(w[1]), "bcfghjkqrst") && in_set(lower(w[2]), "aeiou") { return false }
+    if starts(w, "ukr") || starts(w, "unabomber") || starts(w, "unanimous") || starts(w, "us") { return false }
+    if w[0] == 'U' && n > 1 && (w[1] == 'N' || w[1] == 'K') { return false }
+    if c != 'y' { return true }
+    for head in ["ybl", "ybo", "ybr", "ycle", "ycla", "yfere", "ygg", "ypi", "ypo", "yps", "yrou", "ytt"] {
+        if starts(w, head) { return true }
+    }
+    false
+}
+
+priv fn is_space(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13) || (b >= 28 && b <= 31) }
+
+/// The text with "a" or "an" before it. An article that is already there is replaced. -2: not covered.
+fn with_article(text: [u8]) -> Result<Vec<u8>, i64> {
+    let from = 0u64
+    while from < text.len() && is_space(text[from]) { from += 1 }
+    let to = text.len()
+    while to > from && is_space(text[to - 1]) { to -= 1 }
+    if from == to { return .Err(-2) }
+    let start = from
+    if lower(text[from]) == 'a' {
+        let after = if from + 1 < to && lower(text[from + 1]) == 'n' { from + 2 } else { from + 1 }
+        // Only an article and spaces: the original's rule for this is odd.
+        if after == to && text.len() > to + 1 { return .Err(-2) }
+        if after < to && is_space(text[after]) {
+            start = after
+            while is_space(text[start]) { start += 1 }
+        }
+    }
+    let word = text[start..to]
+    let out: Vec<u8> = Vec.with_capacity<u8>(text.len() + 3)
+    out.push_bytes(text[..from])
+    out.push_bytes(if takes_an(word) { "an " } else { "a " })
+    out.push_bytes(text[start..])
+    .Ok(move out)
+}
+
+priv fn finish(done: Result<Vec<u8>, i64>, mut out: [u8]) -> i64 {
+    match done { .Ok(v) => copy_out(v, mut out), .Err(code) => code }
+}
+
+@export("inflect_number")
+pub fn export_number(text: [u8], andword: [u8], mut out: [u8]) -> i64 { finish(number_to_words(text, andword), mut out) }
+
+@export("inflect_article")
+pub fn export_article(text: [u8], mut out: [u8]) -> i64 { finish(with_article(text), mut out) }
+
+@export("inflect_ordinal_word")
+pub fn export_ordinal_word(text: [u8], mut out: [u8]) -> i64 {
+    let word = text.to_vec()
+    make_ordinal(mut word)
+    copy_out(word, mut out)
+}
+
+priv fn words(text: str) -> Vec<u8> { number_to_words(text, "and").unwrap_or([]) }
+
+priv fn article(text: str) -> Vec<u8> { with_article(text).unwrap_or([]) }
+
+test "numbers" {
+    assert words("1234") == b"one thousand, two hundred and thirty-four"
+    assert words("1001") == b"one thousand and one"
+    assert words("-3.14") == b"minus three point one four"
+    assert words("21st") == b"twenty-first"
+}
+
+test "articles" {
+    assert article("cat") == b"a cat"
+    assert article("a hour") == b"an hour"
+    assert article("FBI agent") == b"an FBI agent"
+    assert article("unicorn") == b"a unicorn"
+    assert article(" egg ") == b" an egg "
+}
+
+test "refusals" {
+    assert number_to_words("abc", "and") == .Err(-2)
+    let long = Vec.filled<u8>(37, '9')
+    assert number_to_words(long, "and") == .Err(-1)
+    assert with_article("  ") == .Err(-2)
+}

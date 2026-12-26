@@ -1,0 +1,377 @@
+/// Measures of how alike two curves are, after the Python library similaritymeasures.
+namespace mor_similaritymeasures
+
+/// 0 sum of differences, 1 Euclidean, 2 largest difference, 3 squared Euclidean, 4 p-norm.
+@inline priv fn distance(a: [f64], b: [f64], kind: u32, p: f64) -> f64 {
+    let s: f64 = 0.0
+    if kind == 1 || kind == 3 {
+        for k in 0..a.len() {
+            let d = a[k] - b[k]
+            s += d * d
+        }
+        return if kind == 1 { s.sqrt() } else { s }
+    }
+    if kind == 0 {
+        for k in 0..a.len() { s += (a[k] - b[k]).abs() }
+        return s
+    }
+    if kind == 2 {
+        for k in 0..a.len() {
+            let d = (a[k] - b[k]).abs()
+            if d > s { s = d }
+        }
+        return s
+    }
+    for k in 0..a.len() { s += (a[k] - b[k]).abs().pow(p) }
+    s.pow(1.0 / p)
+}
+
+@inline priv fn larger(a: f64, b: f64) -> f64 { if b > a { b } else { a } }
+@inline priv fn smaller(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
+
+fn frechet(a: [f64], b: [f64], dim: u64, kind: u32, p: f64) -> f64 {
+    let n = a.len() / dim
+    let m = b.len() / dim
+    let row: Vec<f64> = Vec.filled<f64>(m, 0.0)
+    for i in 0..n {
+        let point = a[i * dim..(i + 1) * dim]
+        let diagonal: f64 = 0.0
+        let left: f64 = 0.0
+        for j in 0..m {
+            let c = distance(point, b[j * dim..(j + 1) * dim], kind, p)
+            let above = row[j]
+            let best = c
+            if i == 0 {
+                if j > 0 { best = larger(left, c) }
+            } else if j == 0 {
+                best = larger(above, c)
+            } else {
+                best = larger(smaller(smaller(above, left), diagonal), c)
+            }
+            row[j] = best
+            left = best
+            diagonal = above
+        }
+    }
+    row[m - 1]
+}
+
+fn warp(a: [f64], b: [f64], dim: u64, kind: u32, p: f64, mut d: [f64]) {
+    let n = a.len() / dim
+    let m = b.len() / dim
+    for i in 0..n {
+        let point = a[i * dim..(i + 1) * dim]
+        for j in 0..m {
+            let c = distance(point, b[j * dim..(j + 1) * dim], kind, p)
+            let at = i * m + j
+            if i == 0 && j == 0 {
+                d[at] = c
+            } else if j == 0 {
+                d[at] = d[at - m] + c
+            } else if i == 0 {
+                d[at] = d[at - 1] + c
+            } else {
+                d[at] = c + smaller(smaller(d[at - m], d[at - 1]), d[at - m - 1])
+            }
+        }
+    }
+}
+
+/// Writes the path from the end to the start, and returns its length.
+fn walk(d: [f64], n: u64, m: u64, mut path: [i64]) -> u64 {
+    let i = n - 1
+    let j = m - 1
+    path[0] = i.to_i64()
+    path[1] = j.to_i64()
+    let k: u64 = 1
+    while i > 0 || j > 0 {
+        if i == 0 {
+            j = j - 1
+        } else if j == 0 {
+            i = i - 1
+        } else {
+            let above = d[(i - 1) * m + j]
+            let left = d[i * m + j - 1]
+            let least = smaller(smaller(above, left), d[(i - 1) * m + j - 1])
+            if above == least {
+                i = i - 1
+            } else if left == least {
+                j = j - 1
+            } else {
+                i = i - 1
+                j = j - 1
+            }
+        }
+        path[2 * k] = i.to_i64()
+        path[2 * k + 1] = j.to_i64()
+        k += 1
+    }
+    k
+}
+
+@derive(Copy) priv struct Point { x: f64, y: f64 }
+
+priv fn gap(a: Point, b: Point) -> f64 {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    (dx * dx + dy * dy).sqrt()
+}
+
+/// Whether the quadrilateral does not cross itself.
+priv fn is_simple(q: [Point; 4]) -> bool {
+    let up: u64 = 0
+    let down: u64 = 0
+    let flat: u64 = 0
+    for k in 0..4u64 {
+        let a = q[k]
+        let b = q[(k + 1) % 4]
+        let c = q[(k + 2) % 4]
+        let cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+        if cross > 0.0 { up += 1 } else if cross < 0.0 { down += 1 } else { flat += 1 }
+    }
+    if up < down { down + flat > 2 } else { up + flat > 2 }
+}
+
+priv fn quad_area(a: Point, b: Point, c: Point, d: Point) -> f64 {
+    let q: [Point; 4] = [a, b, c, d]
+    if !is_simple(q) {
+        q = [b, a, c, d]
+        if !is_simple(q) { q = [a, c, b, d] }
+    }
+    let one: f64 = 0.0
+    let two: f64 = 0.0
+    for k in 0..4u64 {
+        let before = q[(k + 3) % 4]
+        one += q[k].x * before.y
+        two += q[k].y * before.x
+    }
+    0.5 * (one - two).abs()
+}
+
+/// np.interp for one place between two points.
+priv fn between(x: f64, a: Point, b: Point) -> f64 {
+    let (lo, hi) = if a.x < b.x { (a, b) } else { (b, a) }
+    if x >= hi.x { return hi.y }
+    if x <= lo.x { return lo.y }
+    (hi.y - lo.y) / (hi.x - lo.x) * (x - lo.x) + lo.y
+}
+
+/// `.None` if one curve has no segment to split.
+fn area(first: [f64], second: [f64]) -> Option<f64> {
+    let (long, short) = if first.len() < second.len() { (second, first) } else { (first, second) }
+    let n = long.len() / 2
+    let points: Vec<Point> = Vec.with_capacity<Point>(n)
+    for k in 0..short.len() / 2 { points.push(Point { x: short[2 * k], y: short[2 * k + 1] }) }
+    let arcs: Vec<f64> = Vec.with_capacity<f64>(n)
+    for k in 1..std.num.max(points.len(), 1) { arcs.push(gap(points[k - 1], points[k])) }
+    while points.len() < n {
+        if arcs.len() == 0 { return .None }
+        let at: u64 = 0
+        for k in 1..arcs.len() { if arcs[k] > arcs[at] { at = k } }
+        let a = points[at]
+        let b = points[at + 1]
+        let x = (b.x + a.x) / 2.0
+        let middle = Point { x, y: between(x, a, b) }
+        points.insert(at + 1, middle) ?? ()
+        arcs[at] = gap(a, middle)
+        arcs.insert(at + 1, gap(middle, b)) ?? ()
+    }
+    let total: f64 = 0.0
+    for i in 1..std.num.max(n, 1) {
+        let a = Point { x: long[2 * i - 2], y: long[2 * i - 1] }
+        let b = Point { x: long[2 * i], y: long[2 * i + 1] }
+        total += quad_area(a, b, points[i], points[i - 1])
+    }
+    .Some(total)
+}
+
+/// np.interp: `xs` goes up. `hint` is where the last search ended.
+priv fn interp(x: f64, xs: [f64], ys: [f64], mut hint: u64) -> f64 {
+    let n = xs.len()
+    if n == 1 { return ys[0] }
+    if x.is_nan() { return x }
+    if x < xs[0] { return ys[0] }
+    if x >= xs[n - 1] { return ys[n - 1] }
+    if hint >= n || xs[hint] > x { hint = 0 }
+    // The last place with xs[j] <= x. The queries go up too, so a short walk is enough.
+    let j = hint
+    while j + 1 < n && xs[j + 1] <= x { j += 1 }
+    hint = j
+    if xs[j] == x { return ys[j] }
+    let slope = (ys[j + 1] - ys[j]) / (xs[j + 1] - xs[j])
+    let y = slope * (x - xs[j]) + ys[j]
+    if !y.is_nan() { return y }
+    // NumPy tries the other end, and then a flat line. This happens for a curve without length.
+    let z = slope * (x - xs[j + 1]) + ys[j + 1]
+    if z.is_nan() && ys[j] == ys[j + 1] { ys[j] } else { z }
+}
+
+priv fn column(d: [f64], k: u64) -> Vec<f64> {
+    let out: Vec<f64> = Vec.with_capacity<f64>(d.len() / 2)
+    for i in 0..d.len() / 2 { out.push(d[2 * i + k]) }
+    out
+}
+
+priv fn top(v: [f64]) -> f64 {
+    let r = v[0].abs()
+    for x in v { if x.abs() > r || x.is_nan() { r = x.abs() } }
+    r
+}
+
+/// The length so far at each point.
+priv fn lengths(x: [f64], y: [f64], scaled: bool) -> Vec<f64> {
+    let xmax: f64 = 1.0
+    let ymax: f64 = 1.0
+    if scaled {
+        xmax = top(x)
+        ymax = top(y)
+        if xmax == 0.0 { xmax = 0.000000000000001 }
+        if ymax == 0.0 { ymax = 0.000000000000001 }
+    }
+    let out: Vec<f64> = Vec.with_capacity<f64>(x.len())
+    let sum: f64 = 0.0
+    out.push(sum)
+    for i in 1..x.len() {
+        let dx = (x[i] - x[i - 1]) / xmax
+        let dy = (y[i] - y[i - 1]) / ymax
+        sum += (dx * dx + dy * dy).sqrt()
+        out.push(sum)
+    }
+    out
+}
+
+fn curve_length(a: [f64], b: [f64]) -> f64 {
+    let xe = column(a, 0)
+    let ye = column(a, 1)
+    let xc = column(b, 0)
+    let yc = column(b, 1)
+    let le = lengths(xe, ye, true)
+    let lc = lengths(xc, yc, true)
+    let n = xe.len()
+    let xmean: f64 = 0.0
+    let ymean: f64 = 0.0
+    for v in xe { xmean += v }
+    for v in ye { ymean += v }
+    xmean = xmean / n.to_f64()
+    ymean = ymean / n.to_f64()
+    let factor = lc[lc.len() - 1] / le[n - 1]
+    let sum: f64 = 0.0
+    let hint: u64 = 0
+    for i in 0..n {
+        let at = le[i] * factor
+        let x = interp(at, lc, xc, mut hint)
+        let y = interp(at, lc, yc, mut hint)
+        let rx = (1.0 + (x - xe[i]).abs() / xmean).ln()
+        let ry = (1.0 + (y - ye[i]).abs() / ymean).ln()
+        sum += rx * rx + ry * ry
+    }
+    sum.sqrt()
+}
+
+priv fn scale(mut v: Vec<f64>, lo: f64, hi: f64) {
+    for i in 0..v.len() { v[i] = (v[i] - lo) / (hi - lo) }
+}
+
+priv fn bounds(v: [f64]) -> (f64, f64) {
+    let lo = v[0]
+    let hi = v[0]
+    for x in v {
+        if x < lo || x.is_nan() { lo = x }
+        if x > hi || x.is_nan() { hi = x }
+    }
+    (lo, hi)
+}
+
+fn partial_mapping(a: [f64], b: [f64], scaled: bool) -> f64 {
+    let x1 = column(a, 0)
+    let y1 = column(a, 1)
+    let x2 = column(b, 0)
+    let y2 = column(b, 1)
+    let (xlo, xhi) = bounds(x1)
+    let (ylo, yhi) = bounds(y1)
+    scale(mut x1, xlo, xhi)
+    scale(mut x2, xlo, xhi)
+    scale(mut y1, ylo, yhi)
+    scale(mut y2, ylo, yhi)
+    let l1 = lengths(x1, y1, scaled)
+    let l2 = lengths(x2, y2, scaled)
+    if l2[l2.len() - 1] > l1[l1.len() - 1] {
+        std.mem.swap(mut x1, mut x2)
+        std.mem.swap(mut y1, mut y2)
+        std.mem.swap(mut l1, mut l2)
+    }
+    let long = l1[l1.len() - 1]
+    let short = l2[l2.len() - 1]
+    for i in 0..l1.len() { l1[i] = l1[i] / long }
+    for i in 0..l2.len() { l2[i] = l2[i] / short }
+    let last = long - short
+    let count: u64 = if last == 0.0 { 1 } else { 200 }
+    let best = std.f64.INFINITY
+    for k in 0..count {
+        let offset = if count == 1 { 0.0 } else if k == 199 { last } else { k.to_f64() * (last / 199.0) }
+        let sum: f64 = 0.0
+        let before: f64 = 0.0
+        let hint: u64 = 0
+        for i in 0..l1.len() {
+            let at = l1[i] + offset
+            let dx = x1[i] - interp(at, l2, x2, mut hint)
+            let dy = y1[i] - interp(at, l2, y2, mut hint)
+            let d = (dy * dy + dx * dx).sqrt()
+            if i > 0 { sum += 0.5 * (before + d) * l1[i] }
+            before = d
+        }
+        if sum < best || sum.is_nan() { best = sum }
+        if best.is_nan() { break }
+    }
+    best
+}
+
+@export("simmeas_frechet")
+pub fn export_frechet(a: [f64], b: [f64], dim: u64, kind: u32, p: f64) -> f64 { frechet(a, b, dim, kind, p) }
+
+@export("simmeas_dtw")
+pub fn export_dtw(a: [f64], b: [f64], dim: u64, kind: u32, p: f64, mut d: [f64]) -> i64 {
+    warp(a, b, dim, kind, p, mut d)
+    d.len().to_i64()
+}
+
+@export("simmeas_path")
+pub fn export_path(d: [f64], n: u64, m: u64, mut path: [i64]) -> i64 { walk(d, n, m, mut path).to_i64() }
+
+@export("simmeas_area")
+pub fn export_area(a: [f64], b: [f64], mut out: [f64]) -> i64 {
+    match area(a, b) { .Some(v) => { out[0] = v; 1 }, .None => -1 }
+}
+
+@export("simmeas_curve_length")
+pub fn export_curve_length(a: [f64], b: [f64]) -> f64 { curve_length(a, b) }
+
+@export("simmeas_pcm")
+pub fn export_pcm(a: [f64], b: [f64], scaled: u32) -> f64 { partial_mapping(a, b, scaled != 0) }
+
+test "parallel lines one apart" {
+    let a: [f64; 6] = [0.0, 0.0, 1.0, 0.0, 2.0, 0.0]
+    let b: [f64; 6] = [0.0, 1.0, 1.0, 1.0, 2.0, 1.0]
+    assert frechet(a, b, 2, 1, 2.0) == 1.0
+    assert area(a, b) == .Some(2.0)
+    let d: [f64; 9] = [0.0; 9]
+    warp(a, b, 2, 1, 2.0, mut d)
+    assert d[8] == 3.0
+    let path: [i64; 12] = [0; 12]
+    assert walk(d, 3, 3, mut path) == 3
+}
+
+test "a curve compared with itself" {
+    let a: [f64; 8] = [1.0, 1.0, 2.0, 3.0, 3.0, 2.0, 5.0, 4.0]
+    assert frechet(a, a, 2, 1, 2.0) == 0.0
+    assert curve_length(a, a) < 0.000001
+    assert partial_mapping(a, a, false) < 0.000001
+}
+
+test "the shorter curve gets extra points" {
+    let a: [f64; 4] = [0.0, 0.0, 2.0, 0.0]
+    let b: [f64; 6] = [0.0, 1.0, 1.0, 1.0, 2.0, 1.0]
+    assert area(a, b) == .Some(2.0)
+    let one: [f64; 2] = [0.0, 0.0]
+    assert area(one, b).is_none()
+}
