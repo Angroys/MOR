@@ -1,9 +1,0 @@
-[package]
-name = "mor-middleclick"
-version = "0.1.0"
-description = "Three-finger click or tap as a middle click"
-license = "GPL-3.0-only"
-edition.workspace = true
-repository.workspace = true
-
-[dependencies]

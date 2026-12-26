@@ -1,0 +1,56 @@
+name: Blood compiler problem
+description: The Blood compiler, standard library or a Blood package gets in the way of a port
+title: "[blood] "
+labels: ["blood compiler"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We collect these here to find workarounds. Please also check the [Blood issues](https://github.com/anomalyco/blood/issues).
+        Report security problems in Blood [privately](https://github.com/anomalyco/blood/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Blood version
+      description: The output of `blood --version`.
+      placeholder: blood 0.0.23
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of problem
+      options:
+        - Wrong result at run time
+        - Compiler crash or hang
+        - Correct code is refused, or the message is misleading
+        - Wrong code is accepted
+        - Missing or broken library feature
+        - Slow or uses much memory
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Smallest example
+      description: Start from `blood new repro` if that helps.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Command and full output
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Workaround
+      description: If you found one.
+  - type: input
+    id: upstream
+    attributes:
+      label: Link to the Blood issue
+      description: If there is one.

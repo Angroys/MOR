@@ -1,9 +1,0 @@
-[package]
-name = "mor-fullscreenkeeper"
-version = "0.1.0"
-description = "Reopens apps in full screen when they were quit in full screen"
-license = "MIT"
-edition.workspace = true
-repository.workspace = true
-
-[dependencies]
