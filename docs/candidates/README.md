@@ -1,14 +1,14 @@
 # Candidates
 
-A catalogue of 100 Mac apps and command line tools, checked on 25 December 2026, with advice on whether to rebuild each one in Rust.
+A catalogue of 101 Mac apps and command line tools, checked on 25 and 26 December 2026, with advice on whether to rebuild each one in Rust.
 
-The short answer: 25 are worth rebuilding, 50 are better served by using or helping an existing Rust project (or a project already moving to Rust), and 25 should be left alone.
+The short answer: 25 are worth rebuilding, 51 are better served by using or helping an existing Rust or Blood project (or a project already moving to Rust), and 25 should be left alone.
 
 ## Summary
 
 | Domain | Entries | Rebuild | Contribute | Skip |
 | --- | ---: | ---: | ---: | ---: |
-| [Browsers](browsers.md) | 3 | 1 | 2 | 0 |
+| [Browsers](browsers.md) | 4 | 1 | 3 | 0 |
 | [Developer tools](developer-tools.md) | 13 | 1 | 11 | 1 |
 | [Notes and writing](notes-and-writing.md) | 8 | 2 | 4 | 2 |
 | [Calendar and tasks](calendar-and-tasks.md) | 5 | 3 | 1 | 1 |
@@ -21,7 +21,7 @@ The short answer: 25 are worth rebuilding, 50 are better served by using or help
 | [Networking and remote access](networking-and-remote-access.md) | 6 | 1 | 4 | 1 |
 | [Security and encryption](security-and-encryption.md) | 8 | 2 | 4 | 2 |
 | [Design and 3D](design-and-3d.md) | 8 | 2 | 5 | 1 |
-| **Total** | **100** | **25** | **50** | **25** |
+| **Total** | **101** | **25** | **51** | **25** |
 
 Already started in this repository: [Zen](browsers.md#zen), [FullscreenKeeper](menu-bar-utilities.md#fullscreenkeeper), [DockFlow](menu-bar-utilities.md#dockflow), [FanBar](system-and-hardware.md#fanbar), [usbfluxd](system-and-hardware.md#usbfluxd), [MiddleClick](input-devices.md#middleclick), [git-crypt](security-and-encryption.md#git-crypt).
 
@@ -44,7 +44,7 @@ These are not started yet. The order weighs expected gain, size, licence and the
 
 - **Verdict**
   - *Rebuild*: worth writing here. For a closed source app this means an original program with its own name, icon and design, not a copy.
-  - *Contribute*: a Rust project already does the job, or the app itself is moving to Rust. Use it or help it.
+  - *Contribute*: a Rust or Blood project already does the job, or the app itself is moving to Rust. Use it or help it.
   - *Skip*: too large, too little to gain, or restricted by a service's terms.
 - **Feasibility** is the effort for a useful first version, not for every feature: *small*, *medium*, *large* or *not realistic*.
 - **Expected gain** is a judgement about memory, processor use and start-up time: *big*, *moderate*, *small* or *none*. Nothing here was benchmarked. Measure the original before claiming an improvement.
