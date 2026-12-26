@@ -1,4 +1,0 @@
-Package {
-    name: "mor_iso8601"
-    ffi: Ffi { symbols: ["iso8601_*"] }
-}

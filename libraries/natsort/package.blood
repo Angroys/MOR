@@ -1,4 +1,0 @@
-Package {
-    name: "mor_natsort"
-    ffi: Ffi { symbols: ["natsort_*"] }
-}

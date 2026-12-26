@@ -1,4 +1,0 @@
-Package {
-    name: "mor_filetype"
-    ffi: Ffi { symbols: ["filetype_*"] }
-}

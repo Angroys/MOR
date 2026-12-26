@@ -1,4 +1,0 @@
-Package {
-    name: "mor_pygeohash"
-    ffi: Ffi { symbols: ["pygeohash_*"] }
-}

@@ -1,4 +1,0 @@
-Package {
-    name: "mor_noise"
-    ffi: Ffi { symbols: ["noise_*"] }
-}

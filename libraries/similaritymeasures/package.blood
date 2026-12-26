@@ -1,4 +1,0 @@
-Package {
-    name: "mor_similaritymeasures"
-    ffi: Ffi { symbols: ["simmeas_*"] }
-}

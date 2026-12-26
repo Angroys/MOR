@@ -1,4 +1,0 @@
-Package {
-    name: "mor_metaphone"
-    ffi: Ffi { symbols: ["metaphone_*"] }
-}

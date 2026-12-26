@@ -1,4 +1,0 @@
-Package {
-    name: "mor_openlocationcode"
-    ffi: Ffi { symbols: ["openlocationcode_*"] }
-}

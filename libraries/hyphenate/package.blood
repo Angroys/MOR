@@ -1,4 +1,0 @@
-Package {
-    name: "mor_hyphenate"
-    ffi: Ffi { symbols: ["hyphenate_*"] }
-}

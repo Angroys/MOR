@@ -1,4 +1,0 @@
-Package {
-    name: "mor_inflect"
-    ffi: Ffi { symbols: ["inflect_*"] }
-}

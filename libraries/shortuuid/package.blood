@@ -1,4 +1,0 @@
-Package {
-    name: "mor_shortuuid"
-    ffi: Ffi { symbols: ["shortuuid_*"] }
-}

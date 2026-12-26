@@ -1,4 +1,0 @@
-Package {
-    name: "mor_tinysegmenter"
-    ffi: Ffi { symbols: ["tinysegmenter_*"] }
-}

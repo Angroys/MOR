@@ -1,4 +1,0 @@
-Package {
-    name: "mor_json5"
-    ffi: Ffi { symbols: ["json5_*"] }
-}

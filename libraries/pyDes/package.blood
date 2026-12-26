@@ -1,4 +1,0 @@
-Package {
-    name: "mor_pydes"
-    ffi: Ffi { symbols: ["pydes_*"] }
-}

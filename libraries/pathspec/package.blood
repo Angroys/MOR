@@ -1,4 +1,0 @@
-Package {
-    name: "mor_pathspec"
-    ffi: Ffi { symbols: ["pathspec_*"] }
-}

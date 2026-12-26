@@ -1,4 +1,0 @@
-Package {
-    name: "mor_intervaltree"
-    ffi: Ffi { symbols: ["intervaltree_*"] }
-}

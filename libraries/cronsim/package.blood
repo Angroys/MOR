@@ -1,4 +1,0 @@
-Package {
-    name: "mor_cronsim"
-    ffi: Ffi { symbols: ["cronsim_*"] }
-}

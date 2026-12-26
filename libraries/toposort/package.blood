@@ -1,4 +1,0 @@
-Package {
-    name: "mor_toposort"
-    ffi: Ffi { symbols: ["toposort_*"] }
-}

@@ -1,4 +1,0 @@
-Package {
-    name: "mor_asciichartpy"
-    ffi: Ffi { symbols: ["asciichartpy_*"] }
-}

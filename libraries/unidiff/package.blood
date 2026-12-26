@@ -1,4 +1,0 @@
-Package {
-    name: "mor_unidiff"
-    ffi: Ffi { symbols: ["unidiff_*"] }
-}

@@ -21,10 +21,10 @@ A good tool to port:
 
 ## Where changes go
 
-Each app has its own repository, linked in [`apps/`](apps/README.md). Open pull requests for a tool there. This repository holds
+Each app and library has its own repository, linked in [`apps/`](apps/README.md) and [`libraries/`](libraries/README.md). Open pull requests for a tool there. This repository holds
 the overview, the shared documents and the links.
 
-Fork and clone the tool's repository, not Mac on Blood. The links in `apps/` are relative, so `--recurse-submodules`
+Fork and clone the tool's repository, not Mac on Blood. The links in both folders are relative, so `--recurse-submodules`
 fails in a fork of Mac on Blood unless you forked every tool too.
 
 ## Folders and lists
@@ -35,10 +35,11 @@ This repository has one folder per topic, and each folder has a README that list
 - [`libraries/`](libraries/README.md): Python libraries
 - [`found/`](found/README.md): tools other people have already built in Blood
 
-A library port lives in its own folder, `libraries/<name>/`, with the Blood code, a small Python side and a `suite.py`
-that compares it with the original and times both. [`libraries/base58`](libraries/base58) is a short example to copy. Run
-`python3 libraries/run.py all <name>` before you open a pull request. It also writes the port's README and the topic pages,
-so don't edit those by hand.
+**Every ported library must have its own public repository**, `<name>-blood`, and be linked here as a git submodule in
+`libraries/`. Port code never goes into this repository. The repository has the Blood code, a small Python side and a `suite.py`
+that compares it with the original and times both. [base58-blood](../../../base58-blood) is a short example to copy. Run
+`python3 run.py all` before you open a pull request there. A new port also gets a row on its page in
+[`libraries/topics/`](libraries/topics).
 
 To add something else, edit the README of its topic. An app belongs in the main list only after it passed its tests and a second
 check. Until then it goes under "Being built", without numbers. If the counts change, update the main README too.

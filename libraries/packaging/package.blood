@@ -1,4 +1,0 @@
-Package {
-    name: "mor_packaging"
-    ffi: Ffi { symbols: ["packaging_*"] }
-}

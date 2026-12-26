@@ -1,4 +1,0 @@
-Package {
-    name: "mor_bech32"
-    ffi: Ffi { symbols: ["bech32_*"] }
-}

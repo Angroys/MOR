@@ -1,4 +1,0 @@
-Package {
-    name: "mor_rdp"
-    ffi: Ffi { symbols: ["rdp_*"] }
-}

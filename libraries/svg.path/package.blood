@@ -1,4 +1,0 @@
-Package {
-    name: "mor_svg_path"
-    ffi: Ffi { symbols: ["svg_path_*"] }
-}

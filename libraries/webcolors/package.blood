@@ -1,4 +1,0 @@
-Package {
-    name: "mor_webcolors"
-    ffi: Ffi { symbols: ["webcolors_*"] }
-}

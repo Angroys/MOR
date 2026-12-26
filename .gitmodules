@@ -142,3 +142,519 @@
 	path = apps/vscode-blood
 	url = ../vscode-blood.git
 	branch = main
+[submodule "libraries/markupsafe-blood"]
+	path = libraries/markupsafe-blood
+	url = ../markupsafe-blood.git
+	branch = main
+[submodule "libraries/metaphone-blood"]
+	path = libraries/metaphone-blood
+	url = ../metaphone-blood.git
+	branch = main
+[submodule "libraries/ahocorapy-blood"]
+	path = libraries/ahocorapy-blood
+	url = ../ahocorapy-blood.git
+	branch = main
+[submodule "libraries/ahrs-blood"]
+	path = libraries/ahrs-blood
+	url = ../ahrs-blood.git
+	branch = main
+[submodule "libraries/area-blood"]
+	path = libraries/area-blood
+	url = ../area-blood.git
+	branch = main
+[submodule "libraries/asciichartpy-blood"]
+	path = libraries/asciichartpy-blood
+	url = ../asciichartpy-blood.git
+	branch = main
+[submodule "libraries/astral-blood"]
+	path = libraries/astral-blood
+	url = ../astral-blood.git
+	branch = main
+[submodule "libraries/base36-blood"]
+	path = libraries/base36-blood
+	url = ../base36-blood.git
+	branch = main
+[submodule "libraries/base45-blood"]
+	path = libraries/base45-blood
+	url = ../base45-blood.git
+	branch = main
+[submodule "libraries/base58-blood"]
+	path = libraries/base58-blood
+	url = ../base58-blood.git
+	branch = main
+[submodule "libraries/base91-blood"]
+	path = libraries/base91-blood
+	url = ../base91-blood.git
+	branch = main
+[submodule "libraries/bech32-blood"]
+	path = libraries/bech32-blood
+	url = ../bech32-blood.git
+	branch = main
+[submodule "libraries/binpacking-blood"]
+	path = libraries/binpacking-blood
+	url = ../binpacking-blood.git
+	branch = main
+[submodule "libraries/blurhash-blood"]
+	path = libraries/blurhash-blood
+	url = ../blurhash-blood.git
+	branch = main
+[submodule "libraries/braceexpand-blood"]
+	path = libraries/braceexpand-blood
+	url = ../braceexpand-blood.git
+	branch = main
+[submodule "libraries/budoux-blood"]
+	path = libraries/budoux-blood
+	url = ../budoux-blood.git
+	branch = main
+[submodule "libraries/chemparse-blood"]
+	path = libraries/chemparse-blood
+	url = ../chemparse-blood.git
+	branch = main
+[submodule "libraries/chess-blood"]
+	path = libraries/chess-blood
+	url = ../chess-blood.git
+	branch = main
+[submodule "libraries/cobs-blood"]
+	path = libraries/cobs-blood
+	url = ../cobs-blood.git
+	branch = main
+[submodule "libraries/colormath-blood"]
+	path = libraries/colormath-blood
+	url = ../colormath-blood.git
+	branch = main
+[submodule "libraries/colorthief-blood"]
+	path = libraries/colorthief-blood
+	url = ../colorthief-blood.git
+	branch = main
+[submodule "libraries/convertdate-blood"]
+	path = libraries/convertdate-blood
+	url = ../convertdate-blood.git
+	branch = main
+[submodule "libraries/crccheck-blood"]
+	path = libraries/crccheck-blood
+	url = ../crccheck-blood.git
+	branch = main
+[submodule "libraries/crcmod-blood"]
+	path = libraries/crcmod-blood
+	url = ../crcmod-blood.git
+	branch = main
+[submodule "libraries/croniter-port-blood"]
+	path = libraries/croniter-port-blood
+	url = ../croniter-port-blood.git
+	branch = main
+[submodule "libraries/cronsim-blood"]
+	path = libraries/cronsim-blood
+	url = ../cronsim-blood.git
+	branch = main
+[submodule "libraries/detecta-blood"]
+	path = libraries/detecta-blood
+	url = ../detecta-blood.git
+	branch = main
+[submodule "libraries/deuces-blood"]
+	path = libraries/deuces-blood
+	url = ../deuces-blood.git
+	branch = main
+[submodule "libraries/diff-match-patch-blood"]
+	path = libraries/diff-match-patch-blood
+	url = ../diff-match-patch-blood.git
+	branch = main
+[submodule "libraries/fastdtw-blood"]
+	path = libraries/fastdtw-blood
+	url = ../fastdtw-blood.git
+	branch = main
+[submodule "libraries/filetype-blood"]
+	path = libraries/filetype-blood
+	url = ../filetype-blood.git
+	branch = main
+[submodule "libraries/glicko2-blood"]
+	path = libraries/glicko2-blood
+	url = ../glicko2-blood.git
+	branch = main
+[submodule "libraries/hashids-blood"]
+	path = libraries/hashids-blood
+	url = ../hashids-blood.git
+	branch = main
+[submodule "libraries/haversine-blood"]
+	path = libraries/haversine-blood
+	url = ../haversine-blood.git
+	branch = main
+[submodule "libraries/hexdump-blood"]
+	path = libraries/hexdump-blood
+	url = ../hexdump-blood.git
+	branch = main
+[submodule "libraries/hilbertcurve-blood"]
+	path = libraries/hilbertcurve-blood
+	url = ../hilbertcurve-blood.git
+	branch = main
+[submodule "libraries/hpack-blood"]
+	path = libraries/hpack-blood
+	url = ../hpack-blood.git
+	branch = main
+[submodule "libraries/hsluv-blood"]
+	path = libraries/hsluv-blood
+	url = ../hsluv-blood.git
+	branch = main
+[submodule "libraries/humanfriendly-blood"]
+	path = libraries/humanfriendly-blood
+	url = ../humanfriendly-blood.git
+	branch = main
+[submodule "libraries/humanize-blood"]
+	path = libraries/humanize-blood
+	url = ../humanize-blood.git
+	branch = main
+[submodule "libraries/hyphenate-blood"]
+	path = libraries/hyphenate-blood
+	url = ../hyphenate-blood.git
+	branch = main
+[submodule "libraries/inflect-blood"]
+	path = libraries/inflect-blood
+	url = ../inflect-blood.git
+	branch = main
+[submodule "libraries/inflection-blood"]
+	path = libraries/inflection-blood
+	url = ../inflection-blood.git
+	branch = main
+[submodule "libraries/intelhex-blood"]
+	path = libraries/intelhex-blood
+	url = ../intelhex-blood.git
+	branch = main
+[submodule "libraries/intervaltree-blood"]
+	path = libraries/intervaltree-blood
+	url = ../intervaltree-blood.git
+	branch = main
+[submodule "libraries/iso8601-blood"]
+	path = libraries/iso8601-blood
+	url = ../iso8601-blood.git
+	branch = main
+[submodule "libraries/jaconv-blood"]
+	path = libraries/jaconv-blood
+	url = ../jaconv-blood.git
+	branch = main
+[submodule "libraries/jamo-blood"]
+	path = libraries/jamo-blood
+	url = ../jamo-blood.git
+	branch = main
+[submodule "libraries/jdatetime-blood"]
+	path = libraries/jdatetime-blood
+	url = ../jdatetime-blood.git
+	branch = main
+[submodule "libraries/jdcal-blood"]
+	path = libraries/jdcal-blood
+	url = ../jdcal-blood.git
+	branch = main
+[submodule "libraries/jellyfish-blood"]
+	path = libraries/jellyfish-blood
+	url = ../jellyfish-blood.git
+	branch = main
+[submodule "libraries/jenkspy-blood"]
+	path = libraries/jenkspy-blood
+	url = ../jenkspy-blood.git
+	branch = main
+[submodule "libraries/jsmin-blood"]
+	path = libraries/jsmin-blood
+	url = ../jsmin-blood.git
+	branch = main
+[submodule "libraries/json5-blood"]
+	path = libraries/json5-blood
+	url = ../json5-blood.git
+	branch = main
+[submodule "libraries/kdtree-blood"]
+	path = libraries/kdtree-blood
+	url = ../kdtree-blood.git
+	branch = main
+[submodule "libraries/logfmt-blood"]
+	path = libraries/logfmt-blood
+	url = ../logfmt-blood.git
+	branch = main
+[submodule "libraries/lttb-blood"]
+	path = libraries/lttb-blood
+	url = ../lttb-blood.git
+	branch = main
+[submodule "libraries/luhn-blood"]
+	path = libraries/luhn-blood
+	url = ../luhn-blood.git
+	branch = main
+[submodule "libraries/lzstring-blood"]
+	path = libraries/lzstring-blood
+	url = ../lzstring-blood.git
+	branch = main
+[submodule "libraries/mercantile-blood"]
+	path = libraries/mercantile-blood
+	url = ../mercantile-blood.git
+	branch = main
+[submodule "libraries/munkres-blood"]
+	path = libraries/munkres-blood
+	url = ../munkres-blood.git
+	branch = main
+[submodule "libraries/natsort-blood"]
+	path = libraries/natsort-blood
+	url = ../natsort-blood.git
+	branch = main
+[submodule "libraries/noise-blood"]
+	path = libraries/noise-blood
+	url = ../noise-blood.git
+	branch = main
+[submodule "libraries/nolds-blood"]
+	path = libraries/nolds-blood
+	url = ../nolds-blood.git
+	branch = main
+[submodule "libraries/num2words-blood"]
+	path = libraries/num2words-blood
+	url = ../num2words-blood.git
+	branch = main
+[submodule "libraries/openlocationcode-blood"]
+	path = libraries/openlocationcode-blood
+	url = ../openlocationcode-blood.git
+	branch = main
+[submodule "libraries/opensimplex-blood"]
+	path = libraries/opensimplex-blood
+	url = ../opensimplex-blood.git
+	branch = main
+[submodule "libraries/packaging-blood"]
+	path = libraries/packaging-blood
+	url = ../packaging-blood.git
+	branch = main
+[submodule "libraries/pathfinding-blood"]
+	path = libraries/pathfinding-blood
+	url = ../pathfinding-blood.git
+	branch = main
+[submodule "libraries/pathspec-blood"]
+	path = libraries/pathspec-blood
+	url = ../pathspec-blood.git
+	branch = main
+[submodule "libraries/pixelmatch-blood"]
+	path = libraries/pixelmatch-blood
+	url = ../pixelmatch-blood.git
+	branch = main
+[submodule "libraries/polyline-blood"]
+	path = libraries/polyline-blood
+	url = ../polyline-blood.git
+	branch = main
+[submodule "libraries/ppdeep-blood"]
+	path = libraries/ppdeep-blood
+	url = ../ppdeep-blood.git
+	branch = main
+[submodule "libraries/py3dbp-blood"]
+	path = libraries/py3dbp-blood
+	url = ../py3dbp-blood.git
+	branch = main
+[submodule "libraries/pydes-blood"]
+	path = libraries/pydes-blood
+	url = ../pydes-blood.git
+	branch = main
+[submodule "libraries/pyaes-blood"]
+	path = libraries/pyaes-blood
+	url = ../pyaes-blood.git
+	branch = main
+[submodule "libraries/pygeohash-blood"]
+	path = libraries/pygeohash-blood
+	url = ../pygeohash-blood.git
+	branch = main
+[submodule "libraries/pyjarowinkler-blood"]
+	path = libraries/pyjarowinkler-blood
+	url = ../pyjarowinkler-blood.git
+	branch = main
+[submodule "libraries/pymannkendall-blood"]
+	path = libraries/pymannkendall-blood
+	url = ../pymannkendall-blood.git
+	branch = main
+[submodule "libraries/pymorton-blood"]
+	path = libraries/pymorton-blood
+	url = ../pymorton-blood.git
+	branch = main
+[submodule "libraries/pynmea2-blood"]
+	path = libraries/pynmea2-blood
+	url = ../pynmea2-blood.git
+	branch = main
+[submodule "libraries/pyphen-blood"]
+	path = libraries/pyphen-blood
+	url = ../pyphen-blood.git
+	branch = main
+[submodule "libraries/pyphonetics-blood"]
+	path = libraries/pyphonetics-blood
+	url = ../pyphonetics-blood.git
+	branch = main
+[submodule "libraries/pypng-blood"]
+	path = libraries/pypng-blood
+	url = ../pypng-blood.git
+	branch = main
+[submodule "libraries/pyquaternion-blood"]
+	path = libraries/pyquaternion-blood
+	url = ../pyquaternion-blood.git
+	branch = main
+[submodule "libraries/pyscrypt-blood"]
+	path = libraries/pyscrypt-blood
+	url = ../pyscrypt-blood.git
+	branch = main
+[submodule "libraries/pyteomics-blood"]
+	path = libraries/pyteomics-blood
+	url = ../pyteomics-blood.git
+	branch = main
+[submodule "libraries/python-barcode-blood"]
+	path = libraries/python-barcode-blood
+	url = ../python-barcode-blood.git
+	branch = main
+[submodule "libraries/python-mimeparse-blood"]
+	path = libraries/python-mimeparse-blood
+	url = ../python-mimeparse-blood.git
+	branch = main
+[submodule "libraries/python-ulid-blood"]
+	path = libraries/python-ulid-blood
+	url = ../python-ulid-blood.git
+	branch = main
+[submodule "libraries/pytimeparse-blood"]
+	path = libraries/pytimeparse-blood
+	url = ../pytimeparse-blood.git
+	branch = main
+[submodule "libraries/qrcode-blood"]
+	path = libraries/qrcode-blood
+	url = ../qrcode-blood.git
+	branch = main
+[submodule "libraries/rdp-blood"]
+	path = libraries/rdp-blood
+	url = ../rdp-blood.git
+	branch = main
+[submodule "libraries/rectpack-blood"]
+	path = libraries/rectpack-blood
+	url = ../rectpack-blood.git
+	branch = main
+[submodule "libraries/roman-blood"]
+	path = libraries/roman-blood
+	url = ../roman-blood.git
+	branch = main
+[submodule "libraries/runstats-blood"]
+	path = libraries/runstats-blood
+	url = ../runstats-blood.git
+	branch = main
+[submodule "libraries/sacrebleu-port-blood"]
+	path = libraries/sacrebleu-port-blood
+	url = ../sacrebleu-port-blood.git
+	branch = main
+[submodule "libraries/semver-blood"]
+	path = libraries/semver-blood
+	url = ../semver-blood.git
+	branch = main
+[submodule "libraries/shortuuid-blood"]
+	path = libraries/shortuuid-blood
+	url = ../shortuuid-blood.git
+	branch = main
+[submodule "libraries/simhash-blood"]
+	path = libraries/simhash-blood
+	url = ../simhash-blood.git
+	branch = main
+[submodule "libraries/similaritymeasures-blood"]
+	path = libraries/similaritymeasures-blood
+	url = ../similaritymeasures-blood.git
+	branch = main
+[submodule "libraries/smartypants-blood"]
+	path = libraries/smartypants-blood
+	url = ../smartypants-blood.git
+	branch = main
+[submodule "libraries/snowballstemmer-blood"]
+	path = libraries/snowballstemmer-blood
+	url = ../snowballstemmer-blood.git
+	branch = main
+[submodule "libraries/sqids-blood"]
+	path = libraries/sqids-blood
+	url = ../sqids-blood.git
+	branch = main
+[submodule "libraries/srt-blood"]
+	path = libraries/srt-blood
+	url = ../srt-blood.git
+	branch = main
+[submodule "libraries/subword-nmt-blood"]
+	path = libraries/subword-nmt-blood
+	url = ../subword-nmt-blood.git
+	branch = main
+[submodule "libraries/svg.path-blood"]
+	path = libraries/svg.path-blood
+	url = ../svg.path-blood.git
+	branch = main
+[submodule "libraries/swalign-blood"]
+	path = libraries/swalign-blood
+	url = ../swalign-blood.git
+	branch = main
+[submodule "libraries/syllapy-blood"]
+	path = libraries/syllapy-blood
+	url = ../syllapy-blood.git
+	branch = main
+[submodule "libraries/tdigest-blood"]
+	path = libraries/tdigest-blood
+	url = ../tdigest-blood.git
+	branch = main
+[submodule "libraries/textdistance-blood"]
+	path = libraries/textdistance-blood
+	url = ../textdistance-blood.git
+	branch = main
+[submodule "libraries/timeago-blood"]
+	path = libraries/timeago-blood
+	url = ../timeago-blood.git
+	branch = main
+[submodule "libraries/tinysegmenter-blood"]
+	path = libraries/tinysegmenter-blood
+	url = ../tinysegmenter-blood.git
+	branch = main
+[submodule "libraries/titlecase-blood"]
+	path = libraries/titlecase-blood
+	url = ../titlecase-blood.git
+	branch = main
+[submodule "libraries/toml-blood"]
+	path = libraries/toml-blood
+	url = ../toml-blood.git
+	branch = main
+[submodule "libraries/toposort-blood"]
+	path = libraries/toposort-blood
+	url = ../toposort-blood.git
+	branch = main
+[submodule "libraries/transforms3d-blood"]
+	path = libraries/transforms3d-blood
+	url = ../transforms3d-blood.git
+	branch = main
+[submodule "libraries/treys-blood"]
+	path = libraries/treys-blood
+	url = ../treys-blood.git
+	branch = main
+[submodule "libraries/tripy-blood"]
+	path = libraries/tripy-blood
+	url = ../tripy-blood.git
+	branch = main
+[submodule "libraries/unidiff-blood"]
+	path = libraries/unidiff-blood
+	url = ../unidiff-blood.git
+	branch = main
+[submodule "libraries/uritemplate-blood"]
+	path = libraries/uritemplate-blood
+	url = ../uritemplate-blood.git
+	branch = main
+[submodule "libraries/utm-blood"]
+	path = libraries/utm-blood
+	url = ../utm-blood.git
+	branch = main
+[submodule "libraries/vadersentiment-blood"]
+	path = libraries/vadersentiment-blood
+	url = ../vadersentiment-blood.git
+	branch = main
+[submodule "libraries/varint-blood"]
+	path = libraries/varint-blood
+	url = ../varint-blood.git
+	branch = main
+[submodule "libraries/vincenty-blood"]
+	path = libraries/vincenty-blood
+	url = ../vincenty-blood.git
+	branch = main
+[submodule "libraries/wcwidth-port-blood"]
+	path = libraries/wcwidth-port-blood
+	url = ../wcwidth-port-blood.git
+	branch = main
+[submodule "libraries/webcolors-blood"]
+	path = libraries/webcolors-blood
+	url = ../webcolors-blood.git
+	branch = main
+[submodule "libraries/word2number-blood"]
+	path = libraries/word2number-blood
+	url = ../word2number-blood.git
+	branch = main
+[submodule "libraries/xmltodict-blood"]
+	path = libraries/xmltodict-blood
+	url = ../xmltodict-blood.git
+	branch = main

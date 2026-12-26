@@ -1,4 +1,0 @@
-Package {
-    name: "mor_pymorton"
-    ffi: Ffi { symbols: ["pymorton_*"] }
-}
