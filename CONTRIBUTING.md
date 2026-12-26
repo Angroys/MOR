@@ -17,7 +17,7 @@ A good tool to port:
 - is used by many people
 - is small enough to finish, and its output can be compared by a script
 - starts slowly or uses much memory today, often because it needs Python or Node
-- has no good Blood version yet
+- has no good Blood version yet; check [the ones we found](found/README.md) first
 
 ## Where changes go
 
@@ -33,6 +33,7 @@ This repository has one folder per topic, and each folder has a README that list
 
 - [`apps/`](apps/README.md): apps, with links to their repositories
 - [`libraries/`](libraries/README.md): Python libraries
+- [`found/`](found/README.md): tools other people have already built in Blood
 
 A library port lives in its own folder, `libraries/<name>/`, with the Blood code, a small Python side and a `suite.py`
 that compares it with the original and times both. [`libraries/base58`](libraries/base58) is a short example to copy. Run
